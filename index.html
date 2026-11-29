@@ -1786,8 +1786,8 @@ html.freeze #scroll,html.freeze #note{overflow:hidden!important;touch-action:non
   .lockscreen-key.has-lens{background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none;}
   .lockscreen-key .glass-lens{position:absolute;inset:0;width:100%;height:100%;border-radius:50%;pointer-events:none;z-index:0;display:block;}
   .lockscreen-key .glass-rim{
-    position:absolute;inset:0;border-radius:50%;pointer-events:none;z-index:1;padding:0.75px;
-    background:conic-gradient(from 315deg, rgba(255,255,255,0.58) 0deg, rgba(255,255,255,0.28) 44deg, rgba(255,255,255,0.06) 94deg, rgba(255,255,255,0.08) 136deg, rgba(255,255,255,0.46) 182deg, rgba(255,255,255,0.22) 224deg, rgba(255,255,255,0.06) 274deg, rgba(255,255,255,0.30) 324deg, rgba(255,255,255,0.58) 360deg);
+    position:absolute;inset:0;border-radius:50%;pointer-events:none;z-index:1;padding:1px;
+    background:conic-gradient(from 315deg, rgba(255,255,255,0.78) 0deg, rgba(255,255,255,0.46) 44deg, rgba(255,255,255,0.12) 94deg, rgba(255,255,255,0.16) 136deg, rgba(255,255,255,0.64) 182deg, rgba(255,255,255,0.36) 224deg, rgba(255,255,255,0.12) 274deg, rgba(255,255,255,0.48) 324deg, rgba(255,255,255,0.78) 360deg);
     -webkit-mask:linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
     -webkit-mask-composite:xor;mask:linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);mask-composite:exclude;
   }
@@ -4461,18 +4461,18 @@ const LockScreen = window.LockScreen = {
             const nx = (px + 0.5 - R) * invR, r2 = nx * nx + ny2;
             if (r2 >= 1.0) continue;
             const r = Math.sqrt(r2), r4 = r2 * r2, r8 = r4 * r4;
-            const sampleScale = isStrongLiquid ? (0.93 + 0.08 * r2 - 0.50 * r8) : (0.97 + 0.03 * r2 - 0.14 * r8);
-            const disp = r8 * (isStrongLiquid ? 0.032 : 0.006);
+            const sampleScale = isStrongLiquid ? (0.86 + 0.16 * r2 - 0.62 * r8) : (0.96 + 0.04 * r2 - 0.15 * r8);
+            const disp = r8 * (isStrongLiquid ? 0.036 : 0.005);
             let sr = sampleChannel(btnCx + nx * (sampleScale + disp) * radCss, btnCy + ny * (sampleScale + disp) * radCss, 0);
             let sg = sampleChannel(btnCx + nx * sampleScale * radCss, btnCy + ny * sampleScale * radCss, 1);
             let sb = sampleChannel(btnCx + nx * (sampleScale - disp) * radCss, btnCy + ny * (sampleScale - disp) * radCss, 2);
-            const lum = 0.299 * sr + 0.587 * sg + 0.114 * sb, sat = isStrongLiquid ? 1.08 : 0.99;
+            const lum = 0.299 * sr + 0.587 * sg + 0.114 * sb, sat = isStrongLiquid ? 1.15 : 0.97;
             sr = lum + (sr - lum) * sat; sg = lum + (sg - lum) * sat; sb = lum + (sb - lum) * sat;
             const topSpec = -ny * 0.88 - nx * 0.34, botSpec = ny * 0.88 + nx * 0.34;
             const tW = topSpec > 0 ? topSpec * Math.sqrt(topSpec) : 0, bW = botSpec > 0 ? botSpec * Math.sqrt(botSpec) : 0;
-            const dirW = isStrongLiquid ? (0.16 + 0.72 * tW + 0.54 * bW) : (0.14 + 0.62 * tW + 0.44 * bW);
-            const baseVeil = (isStrongLiquid ? 0.055 : 0.04) + (ny < 0 ? (-ny) * (isStrongLiquid ? 0.035 : 0.025) * (1 - r * 0.4) : 0);
-            const whiteAlpha = Math.min(0.48, baseVeil + r4 * r * (isStrongLiquid ? 0.06 : 0.04) * dirW + r8 * r8 * (isStrongLiquid ? 0.30 : 0.18) * dirW);
+            const dirW = isStrongLiquid ? (0.20 + 0.78 * tW + 0.60 * bW) : (0.16 + 0.72 * tW + 0.54 * bW);
+            const baseVeil = (isStrongLiquid ? 0.08 : 0.05) + (ny < 0 ? (-ny) * (isStrongLiquid ? 0.055 : 0.035) * (1 - r * 0.4) : 0);
+            const whiteAlpha = Math.min(0.68, baseVeil + r4 * r * (isStrongLiquid ? 0.10 : 0.065) * dirW + r8 * r8 * (isStrongLiquid ? 0.42 : 0.30) * dirW);
             const invAlpha = 1 - whiteAlpha;
             sr = sr * invAlpha + 255 * whiteAlpha; sg = sg * invAlpha + 255 * whiteAlpha; sb = sb * invAlpha + 255 * whiteAlpha;
             const idx = (rowOff + px) << 2;
