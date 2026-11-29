@@ -728,9 +728,13 @@
           <span>Raw Wallpaper Blur</span>
           <select class="sh-select" id="lockBlurIn">
             <option value="0">Sharp (0px)</option>
-            <option value="75">Frosted (75px)</option>
+            <option value="75">Frosted (Blurred)</option>
             <option value="-1">Darkened Blur (iOS Dimmed)</option>
           </select>
+        </div>
+        <div class="row">
+          <span>Blur Strength <span id="lockBlurAmountVal" style="color:var(--gold);font-size:12px;">55px</span></span>
+          <input type="range" id="lockBlurAmountIn" min="8" max="90" step="2" value="55" style="width:140px;accent-color:var(--gold);">
         </div>
         <div class="row">
           <span style="white-space:nowrap;">fal.ai API Key</span>
@@ -1165,6 +1169,10 @@ document.getElementById("clearHistoryBtn").onclick = async () => {
   pollData();
   toast("History cleared");
 };
+document.getElementById("lockBlurAmountIn")?.addEventListener("input", (e) => {
+  const lbl = document.getElementById("lockBlurAmountVal");
+  if (lbl) lbl.textContent = e.target.value + "px";
+});
 document.getElementById("testNtfyBtn").onclick = async () => {
   const base = getBackend();
   if (!base) { toast("No backend URL"); return; }
@@ -1243,6 +1251,11 @@ function applySettingsToUI(cfg) {
     if (el) el.value = String(gDelays[i] ?? (i === 0 ? 1.4 : 0.5));
   });
   document.getElementById("lockBlurIn").value = String(cfg.lockBlur ?? 0);
+  const lba = Number(cfg.lockBlurAmount) >= 8 ? Number(cfg.lockBlurAmount) : 55;
+  const lbaIn = document.getElementById("lockBlurAmountIn");
+  const lbaVal = document.getElementById("lockBlurAmountVal");
+  if (lbaIn) lbaIn.value = String(lba);
+  if (lbaVal) lbaVal.textContent = lba + "px";
   document.getElementById("falKeyIn").value = cfg.falKey || "";
   document.getElementById("lockCancelUrlIn").value = cfg.lockCancelUrl || "";
   document.getElementById("lockEmergencyUrlIn").value = cfg.lockEmergencyUrl || "";
@@ -1306,6 +1319,7 @@ function collectSettingsBody() {
       return Number.isFinite(v) && v >= 0 ? Math.min(30, v) : (i === 0 ? 1.4 : 0.5);
     }),
     lockBlur: (() => { const v = Number(document.getElementById("lockBlurIn").value); return Number.isFinite(v) ? v : 0; })(),
+    lockBlurAmount: Number(document.getElementById("lockBlurAmountIn")?.value) || 55,
     falKey: (document.getElementById("falKeyIn")?.value || "").trim(),
     lockCancelUrl: document.getElementById("lockCancelUrlIn").value.trim(),
     lockEmergencyUrl: document.getElementById("lockEmergencyUrlIn").value.trim(),

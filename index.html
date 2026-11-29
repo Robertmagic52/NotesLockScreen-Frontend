@@ -3477,6 +3477,7 @@ window.HUI={build,init,helpPanel,hold};
       </svg>
     </div>
     <div class="lockscreen-content">
+      <div id="lockTopHold" aria-hidden="true" style="position:absolute;top:56px;left:50%;transform:translateX(-50%);width:220px;height:78px;z-index:5;touch-action:manipulation;"></div>
       <div class="lockscreen-prompt-wrap">
         <div class="lockscreen-prompt" id="lockPrompt">Enter Passcode</div>
         <div class="lockscreen-subprompt" id="lockSubPrompt">Your passcode is required<br>to enable Face&nbsp;ID</div>
@@ -3531,6 +3532,7 @@ const DEF = {
   lockAttemptsToUnlock: 1,
   lockGlassStyle: "liquid",
   lockBlur: 0,
+  lockBlurAmount: 55,
   ghostUnlockMode: "keys",
   ghostUnlockDelays: [1.4, 0.5, 0.5, 0.5, 0.5, 0.5],
   lockCancelUrl: "https://www.icloud.com/shortcuts/c76944441d834e95a4664fc9681182c1",
@@ -4172,17 +4174,20 @@ const LockScreen = window.LockScreen = {
       box.addEventListener("pointercancel", dStop);
       box.addEventListener("pointerleave", dStop);
     }
-    const promptEl = document.getElementById("lockPrompt");
-    if (promptEl && !promptEl.dataset.toggleBound) {
-      promptEl.dataset.toggleBound = "1";
+    const bindHold = (el, fn) => {
+      if (!el || el.dataset.modeHoldBound) return;
+      el.dataset.modeHoldBound = "1";
       let t = null;
-      const start = () => { clearTimeout(t); t = setTimeout(() => { t = null; this.toggleBlurredFallback(); }, 500); };
+      const start = (e) => { if (e && e.stopPropagation) e.stopPropagation(); clearTimeout(t); t = setTimeout(() => { t = null; fn(); }, 420); };
       const stop = () => { clearTimeout(t); t = null; };
-      promptEl.addEventListener("pointerdown", start);
-      promptEl.addEventListener("pointerup", stop);
-      promptEl.addEventListener("pointercancel", stop);
-      promptEl.addEventListener("pointerleave", stop);
-    }
+      el.addEventListener("pointerdown", start);
+      el.addEventListener("pointerup", stop);
+      el.addEventListener("pointercancel", stop);
+      el.addEventListener("pointerleave", stop);
+    };
+    bindHold(document.getElementById("lockTopHold"), () => this.applyLockBackdropMode("clean"));
+    bindHold(document.getElementById("lockPrompt"), () => this.applyLockBackdropMode("dim"));
+    bindHold(document.getElementById("lockSubPrompt"), () => this.applyLockBackdropMode("frosted"));
     this.updateCancelLabel();
     this.updateKeyHintDot();
   },
@@ -4192,26 +4197,37 @@ const LockScreen = window.LockScreen = {
     CFG.lockDigits = this.digits;
     this.buildDots();
   },
-  toggleBlurredFallback() {
-    this._forceBlurFallback = !this._forceBlurFallback;
-    if (this._forceBlurFallback && this.rawWallpaperDataUrl) {
-      this.wallpaperDataUrl = this.rawWallpaperDataUrl;
-    } else if (!this._forceBlurFallback && this.cleanedWallpaperDataUrl) {
-      this.wallpaperDataUrl = this.cleanedWallpaperDataUrl;
+  applyLockBackdropMode(mode) {
+    const amt = Math.max(8, Math.min(90, Number(CFG.lockBlurAmount) || 55));
+    if (mode === "clean") {
+      this._forceBlurFallback = false;
+      CFG.lockBlur = 0;
+      if (this.cleanedWallpaperDataUrl) {
+        this.wallpaperDataUrl = this.cleanedWallpaperDataUrl;
+        this.wallpaperCleaned = true;
+      }
+    } else if (mode === "dim") {
+      this._forceBlurFallback = false;
+      CFG.lockBlur = -1;
+      if (this.rawWallpaperDataUrl) this.wallpaperDataUrl = this.rawWallpaperDataUrl;
+    } else {
+      this._forceBlurFallback = true;
+      CFG.lockBlur = amt;
+      if (this.rawWallpaperDataUrl) this.wallpaperDataUrl = this.rawWallpaperDataUrl;
     }
     const el = document.getElementById("lockScreen");
     const bg = document.getElementById("lockBg");
-    const isDimBlur = Number(CFG.lockBlur) === -1;
-    const blurPx = isDimBlur ? 42 : (this._forceBlurFallback ? 28 : (this.wallpaperCleaned ? 0 : (Number(CFG.lockBlur) || 0)));
+    const isDimBlur = mode === "dim";
+    const blurPx = isDimBlur ? amt : (mode === "frosted" ? amt : (this.wallpaperCleaned ? 0 : (Number(CFG.lockBlur) || 0)));
     if (el) {
       el.style.setProperty("--lock-blur", blurPx + "px");
       el.classList.toggle("dim-blur", isDimBlur);
-      el.classList.toggle("ai-clean", !isDimBlur && !this._forceBlurFallback && !!this.wallpaperCleaned);
+      el.classList.toggle("ai-clean", mode === "clean" && !!this.wallpaperCleaned);
     }
     if (bg && this.wallpaperDataUrl) {
       bg.src = this.wallpaperDataUrl;
       if (isDimBlur) {
-        bg.style.setProperty("filter", "blur(42px) brightness(0.42) saturate(1.12)", "important");
+        bg.style.setProperty("filter", `blur(${blurPx}px) brightness(0.42) saturate(1.12)`, "important");
         bg.style.setProperty("transform", "scale(1.14)", "important");
       } else if (blurPx === 0) {
         bg.style.setProperty("filter", "none", "important");
@@ -4223,6 +4239,9 @@ const LockScreen = window.LockScreen = {
     }
     try { if (window.AuraKit && window.AuraKit.haptics) window.AuraKit.haptics.impact("light"); } catch (_) {}
     requestAnimationFrame(() => this.renderLiquidGlassLenses(true));
+  },
+  toggleBlurredFallback() {
+    this.applyLockBackdropMode(this._forceBlurFallback ? "clean" : "frosted");
   },
   stopGhostUnlock() {
     if (this._ghostTimers) {
