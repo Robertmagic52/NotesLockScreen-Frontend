@@ -1738,6 +1738,18 @@ html.freeze #scroll,html.freeze #note{overflow:hidden!important;touch-action:non
   }
   .lockscreen.has-wallpaper .lockscreen-bg{background-color:transparent;}
   .lockscreen.ai-clean .lockscreen-bg{filter:none !important;transform:none !important;inset:0 !important;}
+  .lockscreen.dim-blur .lockscreen-bg{filter:blur(42px) brightness(0.42) saturate(1.12) !important;transform:scale(1.14) !important;}
+  .lockscreen.dim-blur .lockscreen-scrim{background:rgba(0,0,0,0.28);}
+  .lockscreen.dim-blur .lockscreen-key{
+    background:rgba(255,255,255,0.14) !important;
+    backdrop-filter:blur(18px) !important;-webkit-backdrop-filter:blur(18px) !important;
+    box-shadow:none !important;
+  }
+  .lockscreen.dim-blur .lockscreen-key .glass-lens{display:none !important;}
+  .lockscreen.dim-blur .lockscreen-key .glass-rim{
+    padding:0.75px !important;
+    background:conic-gradient(from 315deg, rgba(255,255,255,0.34) 0deg, rgba(255,255,255,0.14) 90deg, rgba(255,255,255,0.26) 180deg, rgba(255,255,255,0.12) 270deg, rgba(255,255,255,0.34) 360deg) !important;
+  }
   .lockscreen-scrim{position:absolute;inset:0;background:rgba(0,0,0,0.06);pointer-events:none;}
   .lockscreen-island-lock{
     position:absolute;top:14px;left:50%;transform:translateX(-50%);
@@ -4189,14 +4201,19 @@ const LockScreen = window.LockScreen = {
     }
     const el = document.getElementById("lockScreen");
     const bg = document.getElementById("lockBg");
-    const blurPx = this._forceBlurFallback ? 28 : (this.wallpaperCleaned ? 0 : (Number(CFG.lockBlur) || 0));
+    const isDimBlur = Number(CFG.lockBlur) === -1;
+    const blurPx = isDimBlur ? 42 : (this._forceBlurFallback ? 28 : (this.wallpaperCleaned ? 0 : (Number(CFG.lockBlur) || 0)));
     if (el) {
       el.style.setProperty("--lock-blur", blurPx + "px");
-      el.classList.toggle("ai-clean", !this._forceBlurFallback && !!this.wallpaperCleaned);
+      el.classList.toggle("dim-blur", isDimBlur);
+      el.classList.toggle("ai-clean", !isDimBlur && !this._forceBlurFallback && !!this.wallpaperCleaned);
     }
     if (bg && this.wallpaperDataUrl) {
       bg.src = this.wallpaperDataUrl;
-      if (blurPx === 0) {
+      if (isDimBlur) {
+        bg.style.setProperty("filter", "blur(42px) brightness(0.42) saturate(1.12)", "important");
+        bg.style.setProperty("transform", "scale(1.14)", "important");
+      } else if (blurPx === 0) {
         bg.style.setProperty("filter", "none", "important");
         bg.style.setProperty("transform", "none", "important");
       } else {
@@ -4568,16 +4585,23 @@ const LockScreen = window.LockScreen = {
       if (this.open) {
         const el = document.getElementById("lockScreen");
         const bg = document.getElementById("lockBg");
-        const blurPx = this._forceBlurFallback ? 28 : (this.wallpaperCleaned ? 0 : (Number(CFG.lockBlur) || 0));
+        const isDimBlur = Number(CFG.lockBlur) === -1;
+        const blurPx = isDimBlur ? 42 : (this._forceBlurFallback ? 28 : (this.wallpaperCleaned ? 0 : (Number(CFG.lockBlur) || 0)));
         if (el) {
           el.classList.add("has-wallpaper");
-          el.classList.toggle("ai-clean", !this._forceBlurFallback && !!this.wallpaperCleaned);
+          el.classList.toggle("dim-blur", isDimBlur);
+          el.classList.toggle("ai-clean", !isDimBlur && !this._forceBlurFallback && !!this.wallpaperCleaned);
           el.style.setProperty("--lock-blur", blurPx + "px");
         }
         if (bg) {
           bg.src = d.dataUrl;
-          bg.style.setProperty("filter", blurPx === 0 ? "none" : `blur(${blurPx}px) brightness(0.90) saturate(1.15)`, "important");
-          bg.style.setProperty("transform", blurPx === 0 ? "none" : "scale(1.18)", "important");
+          if (isDimBlur) {
+            bg.style.setProperty("filter", "blur(42px) brightness(0.42) saturate(1.12)", "important");
+            bg.style.setProperty("transform", "scale(1.14)", "important");
+          } else {
+            bg.style.setProperty("filter", blurPx === 0 ? "none" : `blur(${blurPx}px) brightness(0.90) saturate(1.15)`, "important");
+            bg.style.setProperty("transform", blurPx === 0 ? "none" : "scale(1.18)", "important");
+          }
         }
         requestAnimationFrame(() => this.renderLiquidGlassLenses(true));
       }

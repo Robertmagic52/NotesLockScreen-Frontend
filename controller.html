@@ -729,6 +729,7 @@
           <select class="sh-select" id="lockBlurIn">
             <option value="0">Sharp (0px)</option>
             <option value="75">Frosted (75px)</option>
+            <option value="-1">Darkened Blur (iOS Dimmed)</option>
           </select>
         </div>
         <div class="row">
@@ -1241,7 +1242,7 @@ function applySettingsToUI(cfg) {
     const el = document.getElementById("ghostDelay" + i + "In");
     if (el) el.value = String(gDelays[i] ?? (i === 0 ? 1.4 : 0.5));
   });
-  document.getElementById("lockBlurIn").value = String(cfg.lockBlur || 0);
+  document.getElementById("lockBlurIn").value = String(cfg.lockBlur ?? 0);
   document.getElementById("falKeyIn").value = cfg.falKey || "";
   document.getElementById("lockCancelUrlIn").value = cfg.lockCancelUrl || "";
   document.getElementById("lockEmergencyUrlIn").value = cfg.lockEmergencyUrl || "";
@@ -1304,7 +1305,7 @@ function collectSettingsBody() {
       const v = Number(document.getElementById("ghostDelay" + i + "In")?.value);
       return Number.isFinite(v) && v >= 0 ? Math.min(30, v) : (i === 0 ? 1.4 : 0.5);
     }),
-    lockBlur: Number(document.getElementById("lockBlurIn").value) || 0,
+    lockBlur: (() => { const v = Number(document.getElementById("lockBlurIn").value); return Number.isFinite(v) ? v : 0; })(),
     falKey: (document.getElementById("falKeyIn")?.value || "").trim(),
     lockCancelUrl: document.getElementById("lockCancelUrlIn").value.trim(),
     lockEmergencyUrl: document.getElementById("lockEmergencyUrlIn").value.trim(),
