@@ -1759,6 +1759,17 @@ html.freeze #scroll,html.freeze #note{overflow:hidden!important;touch-action:non
   }
   .lockscreen.open .lockscreen-content{animation:lockIn 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;}
   @keyframes lockIn{0%{opacity:0;transform:translateY(40px);}100%{opacity:1;transform:translateY(0);}}
+  @keyframes lockKeyWobble{
+    0%{opacity:0;transform:scale(0.76) translateY(18px) translateZ(0);}
+    52%{opacity:1;transform:scale(1.065) translateY(-2px) translateZ(0);}
+    76%{transform:scale(0.975) translateY(1px) translateZ(0);}
+    90%{transform:scale(1.012) translateY(0) translateZ(0);}
+    100%{opacity:1;transform:scale(1) translateY(0) translateZ(0);}
+  }
+  .lockscreen.open .lockscreen-key:not(.empty){animation:lockKeyWobble 0.56s cubic-bezier(0.22, 1, 0.36, 1) backwards;}
+  .lockscreen.open .lockscreen-key:nth-child(n+4):nth-child(-n+6){animation-delay:22ms;}
+  .lockscreen.open .lockscreen-key:nth-child(n+7):nth-child(-n+9){animation-delay:44ms;}
+  .lockscreen.open .lockscreen-key:nth-child(11){animation-delay:66ms;}
   .lockscreen-bottomspace{flex:1 1 auto;min-height:clamp(36px, 5.5vh, 62px);}
   .lockscreen-prompt-wrap{display:flex;flex-direction:column;align-items:center;gap:4px;margin:0 0 12px 0;padding:0 24px;text-align:center;}
   .lockscreen-prompt{font-size:22px;font-weight:400;letter-spacing:-0.2px;margin:0;color:#fff;text-shadow:0 1px 4px rgba(0,0,0,0.32);cursor:pointer;}
