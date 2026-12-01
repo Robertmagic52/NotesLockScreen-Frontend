@@ -1737,8 +1737,8 @@ html.freeze #scroll,html.freeze #note{overflow:hidden!important;touch-action:non
     display:block;
   }
   .lockscreen.has-wallpaper .lockscreen-bg{background-color:transparent;}
-  .lockscreen.ai-clean .lockscreen-bg{filter:brightness(0.92) !important;transform:none !important;inset:0 !important;}
-  .lockscreen.ai-clean .lockscreen-scrim{background:rgba(0,0,0,0.10);}
+  .lockscreen.ai-clean .lockscreen-bg{filter:brightness(0.86) !important;transform:none !important;inset:0 !important;}
+  .lockscreen.ai-clean .lockscreen-scrim{background:rgba(0,0,0,0.20);}
   .lockscreen-scrim{position:absolute;inset:0;background:rgba(0,0,0,0.06);pointer-events:none;}
   .lockscreen-island-lock{
     position:absolute;top:14px;left:50%;transform:translateX(-50%);
@@ -1762,7 +1762,7 @@ html.freeze #scroll,html.freeze #note{overflow:hidden!important;touch-action:non
   .lockscreen-bottomspace{flex:1 1 auto;min-height:clamp(36px, 5.5vh, 62px);}
   .lockscreen-prompt-wrap{display:flex;flex-direction:column;align-items:center;gap:4px;margin:0 0 12px 0;padding:0 24px;text-align:center;}
   .lockscreen-prompt{font-size:22px;font-weight:400;letter-spacing:-0.2px;margin:0;color:#fff;text-shadow:0 1px 4px rgba(0,0,0,0.32);cursor:pointer;}
-  .lockscreen-subprompt{font-size:14.5px;font-weight:400;letter-spacing:-0.1px;color:rgba(255,255,255,0.92);line-height:1.28;text-align:center;margin-top:2px;text-shadow:0 1px 3px rgba(0,0,0,0.32);}
+  .lockscreen-subprompt{font-size:15.5px;font-weight:400;letter-spacing:-0.1px;color:rgba(255,255,255,0.92);line-height:1.28;text-align:center;margin-top:2px;text-shadow:0 1px 3px rgba(0,0,0,0.32);}
   .lockscreen-dots{display:flex;min-height:14px;align-items:center;justify-content:center;margin:0 0 clamp(38px, 5.2vh, 52px) 0;cursor:pointer;touch-action:manipulation;padding:8px 16px;}
   .lockscreen-dots.dots-6{gap:21px;}
   .lockscreen-dots.dots-4{gap:28px;}
@@ -4478,8 +4478,8 @@ const LockScreen = window.LockScreen = {
             const nx = (px + 0.5 - R) * invR, r2 = nx * nx + ny2;
             if (r2 >= 1.0) continue;
             const r = Math.sqrt(r2), r4 = r2 * r2, r8 = r4 * r4;
-            const sampleScale = isStrongLiquid ? (0.86 + 0.16 * r2 - 0.62 * r8) : (0.96 + 0.04 * r2 - 0.15 * r8);
-            const disp = r8 * (isStrongLiquid ? 0.036 : 0.005);
+            const sampleScale = isStrongLiquid ? (0.80 + 0.22 * r2 - 0.78 * r8) : (0.95 + 0.05 * r2 - 0.18 * r8);
+            const disp = r8 * (isStrongLiquid ? 0.048 : 0.006);
             let sr = sampleChannel(btnCx + nx * (sampleScale + disp) * radCss, btnCy + ny * (sampleScale + disp) * radCss, 0);
             let sg = sampleChannel(btnCx + nx * sampleScale * radCss, btnCy + ny * sampleScale * radCss, 1);
             let sb = sampleChannel(btnCx + nx * (sampleScale - disp) * radCss, btnCy + ny * (sampleScale - disp) * radCss, 2);
