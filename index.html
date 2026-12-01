@@ -4489,8 +4489,8 @@ const LockScreen = window.LockScreen = {
             const nx = (px + 0.5 - R) * invR, r2 = nx * nx + ny2;
             if (r2 >= 1.0) continue;
             const r = Math.sqrt(r2), r4 = r2 * r2, r8 = r4 * r4;
-            const sampleScale = isStrongLiquid ? (0.80 + 0.22 * r2 - 0.78 * r8) : (0.95 + 0.05 * r2 - 0.18 * r8);
-            const disp = r8 * (isStrongLiquid ? 0.048 : 0.006);
+            const sampleScale = isStrongLiquid ? (0.68 + 0.34 * r2 - 0.72 * r8) : (0.90 + 0.10 * r2 - 0.18 * r8);
+            const disp = (0.012 * r2 + 0.044 * r8) * (isStrongLiquid ? 1 : 0.15);
             let sr = sampleChannel(btnCx + nx * (sampleScale + disp) * radCss, btnCy + ny * (sampleScale + disp) * radCss, 0);
             let sg = sampleChannel(btnCx + nx * sampleScale * radCss, btnCy + ny * sampleScale * radCss, 1);
             let sb = sampleChannel(btnCx + nx * (sampleScale - disp) * radCss, btnCy + ny * (sampleScale - disp) * radCss, 2);
