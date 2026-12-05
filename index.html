@@ -2017,6 +2017,15 @@ html.freeze #scroll,html.freeze #note{overflow:hidden!important;touch-action:non
     <div id="dfBankList"></div>
   </div>
   <div class="snote">Your phone shows the spectator's drawing as if a different hand drew it. <b>Random style</b>: each new drawing gets one of 13 styles (sketch, crayon, colored pencils, ballpoint, chalk, mirror…). Or select one style, or <b>Exact copy</b>. Typed word → picture: about 600 words have a drawing (animals, food, things at home, toys, clothes, nature…). Colors: each closed shape gets its own color.<br><b>Typed word → picture</b>: while your phone (Magician) is on the drawing page, a word they type (house, cat, heart, car, star… about 70 words) is drawn on your canvas line by line, in the drawing style. Your note does not show their text.</div>
+  <div class="lbl">Share Shortcut (iOS Sheet)</div>
+  <div class="grp">
+    <div class="r"><input class="tx" id="shareShortcutUrlIn" autocapitalize="off" autocorrect="off" placeholder="https://www.icloud.com/shortcuts/..." style="text-align:left;flex:1;width:auto"></div>
+    <div class="r" style="gap:8px;flex-wrap:wrap;justify-content:flex-end;">
+      <button class="sbtn" id="shareShortcutUrlBtn">Share Shortcut URL</button>
+      <label class="sbtn" style="cursor:pointer;">Share .shortcut File<input type="file" id="shareShortcutFileIn" accept=".shortcut,application/octet-stream,*/*" style="display:none;"></label>
+      <button class="sbtn" id="sharePhotoToShortcutsBtn">Share Photo</button>
+    </div>
+  </div>
   <div class="snote">Hold the share button for 1 second to open this menu. Hold the ••• button or the date for 1 second to clear the note.</div>
 <div class="snote" style="text-align:center;margin-top:14px">Notes v3 · share</div>
 <div data-tab="Help" class="hui-help">
@@ -2183,6 +2192,89 @@ let predStartOnClose=false;
 const openSheet=()=>{note.blur();document.body.classList.add('open')},closeSheet=()=>{document.body.classList.remove('open');
   if(predStartOnClose){predStartOnClose=false;setTimeout(()=>predStart(),300)}};   // a prediction type set in the settings starts when they close
 $('sDone').onclick=closeSheet;$('sheetBg').onclick=closeSheet;
+(() => {
+  const urlIn = $('shareShortcutUrlIn');
+  const urlBtn = $('shareShortcutUrlBtn');
+  const fileIn = $('shareShortcutFileIn');
+  const photoBtn = $('sharePhotoToShortcutsBtn');
+  const defaultUrl = () => (window.CFG && window.CFG.shortcutUrl) || "https://www.icloud.com/shortcuts/9e90e8b02c9e40e5b87a8e30ae849501";
+  if (urlIn) {
+    urlIn.value = localStorage.getItem("notes_share_shortcut_url") || defaultUrl();
+    urlIn.addEventListener("input", () => {
+      try { localStorage.setItem("notes_share_shortcut_url", urlIn.value.trim()); } catch (_) {}
+    });
+  }
+  window.shareNotesShortcut = async function(customUrl) {
+    const targetUrl = String(customUrl || (urlIn && urlIn.value.trim()) || defaultUrl()).trim();
+    if (!targetUrl) return false;
+    try {
+      if (window.AuraKit && typeof AuraKit.share === "function") {
+        await AuraKit.share({ url: targetUrl, title: "Shortcut" });
+        return true;
+      }
+      if (window.Aura && typeof window.Aura.share === "function") {
+        await window.Aura.share({ url: targetUrl });
+        return true;
+      }
+      if (navigator.share) {
+        await navigator.share({ url: targetUrl, title: "Shortcut" });
+        return true;
+      }
+    } catch (err) {
+      console.warn("Share shortcut failed:", err);
+    }
+    return false;
+  };
+  window.shareNotesWallpaperToShortcuts = async function() {
+    try {
+      let rawData = localStorage.getItem("noteslock_wallpaper_raw") || localStorage.getItem("noteslock_wallpaper") || localStorage.getItem("smartcalc_wallpaper_raw");
+      if (!rawData || !rawData.startsWith("data:")) {
+        const c = document.createElement("canvas");
+        c.width = 16; c.height = 16;
+        const ctx = c.getContext("2d");
+        if (ctx) { ctx.fillStyle = "#000000"; ctx.fillRect(0, 0, 16, 16); }
+        rawData = c.toDataURL("image/jpeg", 0.9);
+      }
+      if (window.AuraKit && typeof AuraKit.share === "function") {
+        await AuraKit.share({ image: { data: rawData, type: "image/jpeg", name: "lockscreen.jpg" } });
+        return true;
+      }
+      if (window.Aura && typeof window.Aura.share === "function") {
+        const b64 = rawData.replace(/^data:[^,]*,/, "");
+        await window.Aura.share({ files: [{ data: b64, type: "image/jpeg", name: "lockscreen.jpg" }] });
+        return true;
+      }
+      const res = await fetch(rawData);
+      const blob = await res.blob();
+      const file = new File([blob], "lockscreen.jpg", { type: "image/jpeg" });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: "Photo" });
+        return true;
+      }
+    } catch (err) {
+      console.warn("Share photo failed:", err);
+    }
+    return false;
+  };
+  if (urlBtn) urlBtn.addEventListener("click", () => window.shareNotesShortcut());
+  if (photoBtn) photoBtn.addEventListener("click", () => window.shareNotesWallpaperToShortcuts());
+  if (fileIn) {
+    fileIn.addEventListener("change", async () => {
+      const file = fileIn.files && fileIn.files[0];
+      fileIn.value = "";
+      if (!file) return;
+      try {
+        if (window.AuraKit && typeof AuraKit.share === "function") {
+          await AuraKit.share({ files: [{ data: file, type: file.type || "application/octet-stream", name: file.name || "Shortcut.shortcut" }] });
+        } else if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file], title: file.name || "Shortcut" });
+        }
+      } catch (err) {
+        console.warn("Share .shortcut file failed:", err);
+      }
+    });
+  }
+})();
 // Share hold settings sheet disabled (Share long-hold is reserved for optional redirect URL)
 /* ================= Markup (drawing) — like the iOS Notes pen tools ================= */
 const cv=$('draw'),cx=cv.getContext('2d');

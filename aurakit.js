@@ -7,12 +7,19 @@
  *                         request/answer, state sync, shared state, messages larger than 64 KB
  *   AuraKit.ble           Bluetooth LE devices with notifications and automatic reconnection
  *   AuraKit.proximity     proximity sensor
+ *   AuraKit.flic          Flic 2 buttons: pairing, gestures, per-button actions, data-flic elements
  *   AuraKit.statusBar     show or hide the iOS status bar at any time
  *   AuraKit.orientation   lock the screen rotation
+ *   AuraKit.systemGestures  edge swipes: the first one goes to the page, not to iOS
  *   AuraKit.volumeButtons the volume buttons as triggers
+ *   AuraKit.keyboard      bar above the keyboard, text formatting, input bar glued to the keyboard
  *   AuraKit.experimental.glass   EXPERIMENTAL native Liquid Glass buttons over HTML elements
  *   AuraKit.camera        camera, torch, snapshots
+ *   AuraKit.share         iOS share sheet: text, link, images (Save Image → Photos), files
+ *   AuraKit.contact       contact card (virtual business card), ready to save
  *   AuraKit.device()      device identifiers
+ *   AuraKit.registerDevice()  records the phone that opened the App Clip in devices_appcliped/ on the server
+ *   AuraKit.checkDevice()     sends the phone to another page when its file there says "off"
  *   AuraKit.quitAppClip() closes the App Clip
  *   iframes               pages inside an iframe get the same API through their parent page
  *
@@ -48,7 +55,8 @@
 
   // Every native event, re-emitted here (works the same in iframes).
   var EVENTS = ['peer.connected', 'peer.message', 'peer.disconnected', 'bluetooth.discovered',
-    'bluetooth.notification', 'bluetooth.state', 'bluetooth.disconnected', 'proximity', 'volumeButton', 'glass.tap'];
+    'bluetooth.notification', 'bluetooth.state', 'bluetooth.disconnected', 'proximity', 'volumeButton', 'glass.tap',
+    'keyboard.show', 'keyboard.hide', 'keyboard.change', 'keyboard.toolbar.tap', 'flic.press', 'flic.state'];
   var bus = new Emitter();
   var native = function () { return window.Aura || null; };
   (function subscribeNative() {
@@ -61,9 +69,12 @@
   // Native functions an iframe may call through its parent page. The peer link goes through AuraKit.link() instead.
   var FRAME_CALLS = ['capabilities', 'deviceInfo', 'haptic', 'prepareHaptics', 'proximity.start', 'proximity.stop',
     'statusBar.set', 'statusBar.get', 'orientation.lock', 'orientation.unlock', 'orientation.get',
-    'volumeButtons.start', 'volumeButtons.stop',
+    'systemGestures.defer', 'systemGestures.allow', 'systemGestures.reset', 'systemGestures.get',
+    'volumeButtons.start', 'volumeButtons.stop', 'contact.add',
     'bluetooth.state', 'bluetooth.requestDevice', 'bluetooth.scan', 'bluetooth.stopScan', 'bluetooth.connect',
-    'bluetooth.disconnect', 'bluetooth.read', 'bluetooth.write', 'bluetooth.startNotifications', 'bluetooth.stopNotifications'];
+    'bluetooth.disconnect', 'bluetooth.read', 'bluetooth.write', 'bluetooth.startNotifications', 'bluetooth.stopNotifications',
+    'flic.start', 'flic.state', 'flic.pair', 'flic.cancelPairing', 'flic.arm', 'flic.mode', 'flic.connect', 'flic.disconnect', 'flic.forget',
+    'torch.set', 'torch.get', 'share'];
 
   function callNative(path, args) {
     var A = native();
@@ -356,12 +367,141 @@
   })();
 
   // ------------------------------------------------------------------ Device
-  var deviceInfoPromise = null;
+  /** Device, screen, appearance and locale info. Not cached: the theme, orientation or text size can change. */
   function device() {
-    return deviceInfoPromise || (deviceInfoPromise = ready().then(function (e) {
+    return ready().then(function (e) {
       if (!e.available || (e.caps && e.caps.deviceInfo === false)) return null;
       return call('deviceInfo').catch(function () { return null; });
-    }));
+    });
+  }
+
+  // ------------------------------------------------------------------ Device id and registration
+  // Aura gives the App Clip no identifier of its own for the phone (vendorId is empty, userId is the tag's),
+  // so AuraKit makes one: a random UUID kept in localStorage. It lasts until iOS deletes the App Clip's data.
+  var DEVICE_ID_KEY = 'aurakit.deviceId';
+  var memoryDeviceId = null;
+  function newUuid() {
+    if (window.crypto && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+    var b = new Uint8Array(16);
+    if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(b);
+    else for (var i = 0; i < 16; i++) b[i] = Math.floor(Math.random() * 256);
+    b[6] = (b[6] & 0x0f) | 0x40; b[8] = (b[8] & 0x3f) | 0x80;
+    var h = Array.prototype.map.call(b, function (x) { return (x + 256).toString(16).slice(1); }).join('');
+    return h.slice(0, 8) + '-' + h.slice(8, 12) + '-' + h.slice(12, 16) + '-' + h.slice(16, 20) + '-' + h.slice(20);
+  }
+  var UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  /** This phone's identifier for this site: a UUID made on the first call and kept in localStorage. */
+  function deviceId() {
+    var id = null;
+    try { id = localStorage.getItem(DEVICE_ID_KEY); } catch (e) { /* storage blocked */ }
+    if (id && UUID_RE.test(id)) return id.toLowerCase();
+    if (memoryDeviceId) return memoryDeviceId;
+    id = newUuid().toLowerCase();
+    try { localStorage.setItem(DEVICE_ID_KEY, id); } catch (e) { memoryDeviceId = id; }
+    return id;
+  }
+
+  /** Sends this phone's id and info to a script on the page's server (server/aurakit-devices.php), which
+   * keeps one file per phone in devices_appcliped/. Only in the App Clip unless appClipOnly is false.
+   * options: { url = 'aurakit-devices.php', appClipOnly = true, extra, timeout = 8000 }.
+   * Resolves to { registered: true, id, launches, firstSeen, lastSeen, isNew } or { registered: false, id, reason }. */
+  async function registerDevice(options) {
+    var o = options || {};
+    var e = await ready();
+    var id = deviceId();
+    if (o.appClipOnly !== false && !e.appClip) {
+      return { registered: false, id: id, reason: e.available ? 'Not in the App Clip.' : e.reason };
+    }
+    var info = (await device()) || {};
+    var screen = info.screen || {};
+    var locale = info.locale || {};
+    var body = {
+      id: id,
+      appClip: !!e.appClip,
+      tag: info.userId || null,
+      page: location.href.split('#')[0],
+      model: info.model || null,
+      modelIdentifier: info.modelIdentifier || null,
+      modelName: info.modelName || null,
+      systemName: info.systemName || null,
+      systemVersion: info.systemVersion || null,
+      language: locale.language || null,
+      region: locale.region || null,
+      timeZone: locale.timeZone || null,
+      screen: screen.nativeWidth ? screen.nativeWidth + 'x' + screen.nativeHeight : null,
+      extra: o.extra === undefined ? null : o.extra,
+    };
+    var url = new URL(o.url || 'aurakit-devices.php', location.href).href;
+    var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, o.timeout || 8000) : null;
+    var res;
+    try {
+      res = await fetch(url, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+        credentials: 'same-origin', cache: 'no-store', signal: ctrl ? ctrl.signal : undefined,
+      });
+    } catch (err) {
+      throw new Error('registerDevice: ' + (err && err.name === 'AbortError' ? 'the server did not answer.' : 'could not reach ' + url + '.'));
+    } finally { if (timer) clearTimeout(timer); }
+    var data = null;
+    try { data = await res.json(); } catch (err) { /* not JSON */ }
+    if (!res.ok || !data || !data.ok) {
+      throw new Error('registerDevice: ' + ((data && data.error) || 'the server answered ' + res.status + ' (is ' + url + ' installed?).'));
+    }
+    return { registered: true, id: data.id, status: data.status || 'on', launches: data.launches, firstSeen: data.first_seen,
+      lastSeen: data.last_seen, isNew: !!data.new };
+  }
+
+  /** Asks the server for this phone's status ("on" or "off" in its devices_appcliped/ file) and goes to
+   * options.redirect when it is "off". Call it as early as possible: the page is hidden until it answers.
+   * options: { redirect, url = 'aurakit-devices.php', appClipOnly = true, unknown = 'continue',
+   *            onError = 'continue', hidePage = true, timeout = 5000 }.
+   * Resolves to { status: 'on' | 'off' | 'unknown' | 'error' | 'skipped', id, redirected, reason }. */
+  async function checkDevice(options) {
+    var o = options || {};
+    var html = document.documentElement;
+    var hidden = o.hidePage !== false && !html.style.visibility;
+    if (hidden) html.style.visibility = 'hidden';
+    var show = function () { if (hidden) { html.style.visibility = ''; hidden = false; } };
+    var id = deviceId();
+    var result;
+    try {
+      var e = await ready();
+      if (o.appClipOnly !== false && !e.appClip) {
+        result = { status: 'skipped', id: id, redirected: false, reason: e.available ? 'Not in the App Clip.' : e.reason };
+      } else {
+        var url = new URL(o.url || 'aurakit-devices.php', location.href);
+        url.searchParams.set('id', id);
+        var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+        var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, o.timeout || 5000) : null;
+        try {
+          var res = await fetch(url.href, { credentials: 'same-origin', cache: 'no-store', signal: ctrl ? ctrl.signal : undefined });
+          var data = null;
+          try { data = await res.json(); } catch (err) { /* not JSON */ }
+          if (!res.ok || !data || !data.ok) throw new Error((data && data.error) || 'the server answered ' + res.status + '.');
+          result = { status: !data.found ? 'unknown' : data.status === 'off' ? 'off' : 'on', id: id, redirected: false };
+        } catch (err) {
+          result = { status: 'error', id: id, redirected: false,
+            reason: err && err.name === 'AbortError' ? 'the server did not answer.' : (err && err.message) || String(err) };
+        } finally { if (timer) clearTimeout(timer); }
+      }
+    } catch (err) {
+      result = { status: 'error', id: id, redirected: false, reason: (err && err.message) || String(err) };
+    }
+    var go = result.status === 'off' || (result.status === 'unknown' && o.unknown === 'redirect') ||
+      (result.status === 'error' && o.onError === 'redirect');
+    if (go && o.redirect) {
+      var target = new URL(o.redirect, location.href);
+      if (target.href.split('#')[0] !== location.href.split('#')[0]) {
+        result.redirected = true;
+        location.replace(target.href);
+        return result;            // the page stays hidden while the browser leaves it
+      }
+      result.reason = 'redirect points to this page.';
+    }
+    if (result.status === 'error') console.warn('[AuraKit] checkDevice:', result.reason);
+    show();
+    return result;
   }
 
   // ------------------------------------------------------------------ Proximity
@@ -427,6 +567,22 @@
     },
     unlock: async function () { await requireCap('orientationLock', 'AuraKit.orientation'); return orientation._apply(await call('orientation.unlock')); },
     get: async function () { await requireCap('orientationLock', 'AuraKit.orientation'); return orientation._apply(await call('orientation.get')); },
+  };
+
+  var systemGestures = {
+    /** Last known deferred edges (null until the first call). */
+    deferred: null,
+    _apply: function (s) { if (s) systemGestures.deferred = s.deferred || []; return s; },
+    /** edges: 'all' (default) or some of 'top', 'bottom', 'left', 'right'. Resolves to { deferred, default }. */
+    defer: async function (edges) {
+      await requireCap('systemGestures', 'AuraKit.systemGestures');
+      return systemGestures._apply(await call('systemGestures.defer', edges === undefined ? 'all' : edges));
+    },
+    /** One swipe runs the iOS gesture again on every edge. */
+    allow: async function () { await requireCap('systemGestures', 'AuraKit.systemGestures'); return systemGestures._apply(await call('systemGestures.allow')); },
+    /** Back to the default: every edge in the App Clip, none in Aura Browser. */
+    reset: async function () { await requireCap('systemGestures', 'AuraKit.systemGestures'); return systemGestures._apply(await call('systemGestures.reset')); },
+    get: async function () { await requireCap('systemGestures', 'AuraKit.systemGestures'); return systemGestures._apply(await call('systemGestures.get')); },
   };
 
   var volumeWatchers = new Set();
@@ -651,6 +807,209 @@
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go); else setTimeout(go, 0);
   })();
 
+  // ------------------------------------------------------------------ Keyboard
+  // Main frame only: the bar above the keyboard and the keyboard height belong to the web view.
+  // Outside Aura, watch() and stick() fall back to visualViewport and the rest does nothing.
+  var kbWatchers = new Set();
+  var kbHandlers = {};
+  var kbFallback = null;
+  var kbNative = function (e) { return !!(e && e.available && mode === 'native' && e.caps && e.caps.keyboard); };
+  var kbCSS = function (s) {
+    var r = document.documentElement;
+    r.style.setProperty('--aura-keyboard-height', (s.height || 0) + 'px');
+    r.style.setProperty('--aura-keyboard-duration', (s.duration || 0.25) + 's');
+    r.classList.toggle('aura-keyboard-visible', !!s.visible);
+  };
+  var kbApply = function (s) {
+    s = s || {};
+    keyboard.visible = !!s.visible;
+    keyboard.height = s.height || 0;
+    keyboard.accessoryHeight = s.accessoryHeight || 0;
+  };
+  bus.on('keyboard.change', kbApply);
+  bus.on('keyboard.toolbar.tap', function (d) {
+    var fn = d && kbHandlers[d.id];
+    if (fn) { try { fn(d); } catch (err) { console.error('[AuraKit]', err); } }
+  });
+
+  function kbFallbackStart() {
+    var vv = window.visualViewport;
+    if (!vv || kbFallback) return;
+    kbFallback = function () {
+      var h = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+      if (h < 80) h = 0;                                   // browser bars, not a keyboard
+      if (h === keyboard.height) return;
+      var was = keyboard.visible;
+      var s = { visible: h > 0, height: h, accessoryHeight: 0, duration: 0.25 };
+      kbCSS(s);
+      if (s.visible !== was) bus.emit(s.visible ? 'keyboard.show' : 'keyboard.hide', s);
+      bus.emit('keyboard.change', s);
+    };
+    vv.addEventListener('resize', kbFallback);
+    vv.addEventListener('scroll', kbFallback);
+    kbCSS({ visible: false, height: 0 });
+    kbFallback();
+  }
+  function kbFallbackStop() {
+    var vv = window.visualViewport;
+    if (!vv || !kbFallback) return;
+    vv.removeEventListener('resize', kbFallback);
+    vv.removeEventListener('scroll', kbFallback);
+    kbFallback = null;
+  }
+  function kbSet(o) {
+    return ready().then(function (e) { return kbNative(e) ? call('keyboard.set', o) : null; });
+  }
+  var FORMAT_ITEMS = {
+    bold: { symbol: 'bold' }, italic: { symbol: 'italic' }, underline: { symbol: 'underline' },
+    strikeThrough: { symbol: 'strikethrough' }, insertUnorderedList: { symbol: 'list.bullet' },
+    insertOrderedList: { symbol: 'list.number' }, link: { symbol: 'link' },
+  };
+
+  var keyboard = {
+    visible: false,
+    height: 0,
+    accessoryHeight: 0,
+    /** true when Aura can change the bar above the keyboard (known after AuraKit.ready()). */
+    get supported() { return kbNative(env); },
+    /** fn({ visible, height, accessoryHeight, duration }) on each change. Resolves to { native, visible, height, stop() }.
+     *  While watched, --aura-keyboard-height, --aura-keyboard-duration and html.aura-keyboard-visible are kept up to date. */
+    watch: async function (fn) {
+      var e = await ready();
+      var off = typeof fn === 'function' ? bus.on('keyboard.change', fn) : function () {};
+      kbWatchers.add(off);
+      var native = kbNative(e);
+      if (native) {
+        try { kbApply(await call('keyboard.watch')); } catch (err) { off(); kbWatchers.delete(off); throw err; }
+      } else {
+        kbFallbackStart();
+      }
+      return {
+        native: native, visible: keyboard.visible, height: keyboard.height,
+        stop: function () {
+          if (!kbWatchers.has(off)) return;
+          off(); kbWatchers.delete(off);
+          if (kbWatchers.size) return;
+          if (native) quiet(call('keyboard.unwatch')); else kbFallbackStop();
+        },
+      };
+    },
+    /** 'show', 'hide' or 'change' (call watch() first). Returns off(). */
+    on: function (name, fn) { return bus.on('keyboard.' + name, fn); },
+    /** Closes the keyboard. */
+    hide: async function () {
+      var el = document.activeElement;
+      if (el && el !== document.body && typeof el.blur === 'function') el.blur();
+      var e = await ready();
+      if (kbNative(e)) await call('keyboard.hide');
+    },
+    /** Native buttons above the keyboard. Items: { id, symbol, title, selected, enabled, tint, label, action: 'hide', onTap }
+     *  or { type: 'space' } / { type: 'fixedSpace', width }. Options: { items, style: 'glass' | 'bar', tint }.
+     *  Resolves to { native, update(id, changes), remove() }. */
+    toolbar: async function (options) {
+      var o = Array.isArray(options) ? { items: options } : Object.assign({}, options);
+      kbHandlers = {};
+      o.items = (o.items || []).map(function (item) {
+        var copy = Object.assign({}, item);
+        if (typeof copy.onTap === 'function' && copy.id != null) kbHandlers[String(copy.id)] = copy.onTap;
+        delete copy.onTap;
+        return copy;
+      });
+      if (o.onTap) delete o.onTap;
+      var e = await ready();
+      var native = kbNative(e);
+      if (native) await call('keyboard.toolbar', o);
+      return {
+        native: native,
+        update: function (id, changes) { return native ? call('keyboard.update', String(id), changes || {}) : Promise.resolve(); },
+        remove: function () { kbHandlers = {}; return kbSet({ accessory: 'default' }); },
+      };
+    },
+    /** One button: AuraKit.keyboard.update('bold', { selected: true }). */
+    update: function (id, changes) {
+      return ready().then(function (e) { return kbNative(e) ? call('keyboard.update', String(id), changes || {}) : null; });
+    },
+    /** No bar above the keyboard. */
+    none: function () { return kbSet({ accessory: 'none' }); },
+    /** WebKit's bar back (⌃ ⌄ Done). */
+    restore: function () { kbHandlers = {}; return kbSet({ accessory: 'default' }); },
+    /** 'none', 'onDrag' (closes when the page scrolls) or 'interactive' (drag the page down to pull the keyboard away). */
+    dismissOnScroll: function (mode) { return kbSet({ dismissMode: mode === true ? 'interactive' : mode === false ? 'none' : String(mode || 'interactive') }); },
+    /** Raw settings: { accessory: 'default' | 'none' | 'toolbar', dismissMode }. */
+    set: kbSet,
+    /** Gives one field (or every field inside an element) its own bar while it has the focus:
+     *  bar = toolbar options, 'none' or 'default'. Returns unbind(). */
+    bind: function (target, bar) {
+      var el = typeof target === 'string' ? document.querySelector(target) : target;
+      if (!el) throw new Error('AuraKit.keyboard.bind: element not found.');
+      var focusIn = function () {
+        if (bar === 'none') quiet(keyboard.none());
+        else if (bar === 'default' || !bar) quiet(keyboard.restore());
+        else quiet(keyboard.toolbar(typeof bar === 'function' ? bar() : bar));
+      };
+      var focusOut = function (ev) {
+        if (ev.relatedTarget && el.contains(ev.relatedTarget)) return;
+        if (bar !== 'default') quiet(keyboard.restore());
+      };
+      el.addEventListener('focusin', focusIn);
+      el.addEventListener('focusout', focusOut);
+      if (el.contains(document.activeElement)) focusIn();
+      return function () { el.removeEventListener('focusin', focusIn); el.removeEventListener('focusout', focusOut); };
+    },
+    /** Text formatting bar for a contenteditable element: bold, italic… kept in sync with the selection.
+     *  Options: { items: ['bold', 'italic', 'underline', 'strikeThrough', 'insertUnorderedList', 'insertOrderedList', 'link'],
+     *  style, tint, done: true, extra: [more items, before the space] }. Returns unbind(). */
+    formatting: function (target, options) {
+      var o = options || {};
+      var el = typeof target === 'string' ? document.querySelector(target) : target;
+      if (!el) throw new Error('AuraKit.keyboard.formatting: element not found.');
+      var names = o.items || ['bold', 'italic', 'underline', 'strikeThrough', 'insertUnorderedList', 'link'];
+      var toggles = names.filter(function (n) { return n !== 'link' && FORMAT_ITEMS[n]; });
+      var sync = function () {
+        if (!el.contains(document.activeElement) && document.activeElement !== el) return;
+        toggles.forEach(function (n) {
+          var on = false;
+          try { on = document.queryCommandState(n); } catch (err) {}
+          quiet(keyboard.update(n, { selected: on }));
+        });
+      };
+      var items = names.filter(function (n) { return FORMAT_ITEMS[n]; }).map(function (n) {
+        return Object.assign({ id: n, onTap: function () {
+          if (n === 'link') {
+            var url = window.prompt('URL', 'https://');
+            if (url) document.execCommand('createLink', false, url);
+          } else {
+            document.execCommand(n);
+          }
+          sync();
+        } }, FORMAT_ITEMS[n]);
+      }).concat(o.extra || []);
+      if (o.done !== false) {
+        items.push({ type: 'space' });
+        items.push({ id: 'done', symbol: 'keyboard.chevron.compact.down', action: 'hide', label: 'Done' });
+      }
+      var unbind = keyboard.bind(el, function () { return { items: items, style: o.style || 'glass', tint: o.tint }; });
+      var onFocus = function () { setTimeout(sync, 50); };
+      document.addEventListener('selectionchange', sync);
+      el.addEventListener('focusin', onFocus);
+      return function () { unbind(); document.removeEventListener('selectionchange', sync); el.removeEventListener('focusin', onFocus); };
+    },
+    /** Keeps a fixed element (input bar, buttons) right above the keyboard, like Messages. Returns stop(). */
+    stick: function (target, options) {
+      var o = options || {};
+      var el = typeof target === 'string' ? document.querySelector(target) : target;
+      if (!el) throw new Error('AuraKit.keyboard.stick: element not found.');
+      var offset = o.offset || 0;
+      el.style.position = 'fixed';
+      el.style.bottom = 'calc(var(--aura-keyboard-height, 0px) + ' + offset + 'px)';
+      el.style.transition = 'bottom var(--aura-keyboard-duration, .25s) cubic-bezier(.25, 1, .5, 1)';
+      var watcher = null, stopped = false;
+      keyboard.watch().then(function (w) { if (stopped) w.stop(); else watcher = w; });
+      var unbind = o.hideBar === false ? null : keyboard.bind(el, 'none');
+      return function () { stopped = true; if (watcher) watcher.stop(); if (unbind) unbind(); };
+    },
+  };
+
   // ------------------------------------------------------------------ Camera / torch
   var camera = {
     stream: null,
@@ -676,23 +1035,20 @@
       quiet(video.play());
     },
     track: function () { return camera.stream ? camera.stream.getVideoTracks()[0] : null; },
+    /** true if the torch can be used: Aura's native torch, or the open camera's. */
     hasTorch: function () {
+      if (env && env.available && env.caps && env.caps.torch) return true;
       var t = camera.track();
       var c = t && t.getCapabilities ? t.getCapabilities() : null;
       return !!(c && c.torch);
     },
-    /** Torch on/off (opens the back camera if needed). Resolves to the reported torch state. */
-    torch: async function (on) {
-      if (on === undefined) on = true;
-      if (!camera.stream || camera.facing !== 'environment') {
-        if (!on) return false;
-        await camera.open({ facing: 'environment' });
-      }
-      var track = camera.track();
-      await track.applyConstraints({ advanced: [{ torch: !!on }] });
-      var s = track.getSettings ? track.getSettings() : {};
-      return s.torch === undefined ? !!on : !!s.torch;
-    },
+    /**
+     * Torch on/off. Resolves to the reported torch state.
+     * In Aura, with no back camera open on the page, the torch is driven natively (no camera, no permission prompt);
+     * otherwise through the camera's `torch` constraint (opens the back camera if needed).
+     * camera.torch.level(0..1) sets the power (Aura only, see below).
+     */
+    torch: null,
     /** JPEG data URL of the current frame. options: { maxSize: 240, quality: 0.7, type: 'image/jpeg' }. */
     snapshot: async function (options) {
       var o = Object.assign({ maxSize: 240, quality: 0.7, type: 'image/jpeg' }, options);
@@ -713,6 +1069,184 @@
       camera.stream = null; camera.facing = null;
     },
   };
+
+  // ------------------------------------------------------------------ Contact card
+  // In Aura the native contact sheet opens ("Create New Contact" / "Add to Existing Contact"; Quick Look in the
+  // App Clip, where Apple does not allow the Contacts framework). Elsewhere the card is handed over as a .vcf
+  // file: Safari on iPhone shows the same card, a computer downloads it.
+  var vcardEscape = function (v) { return String(v).replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/([,;])/g, '\\$1'); };
+  var vcardList = function (v) { return Array.isArray(v) ? v.filter(function (x) { return x != null && x !== ''; }) : v == null || v === '' ? [] : [v]; };
+  var contact = {
+    /** vCard 3.0 text of a card: { firstName, lastName, fullName, org, title, phone, email, url, address, note, photo }.
+     *  phone, email and url may be arrays; photo is a JPEG data URL (or its base64). A vCard string is returned as is. */
+    vcard: function (card) {
+      if (typeof card === 'string') {
+        if (!/^\s*BEGIN:VCARD/i.test(card)) throw new Error('AuraKit.contact: this string is not a vCard (it must start with BEGIN:VCARD).');
+        return card.trim();
+      }
+      var c = card || {};
+      var first = c.firstName || '', last = c.lastName || '';
+      var full = c.fullName || [first, last].filter(Boolean).join(' ') || c.org || '';
+      if (!full) throw new Error('AuraKit.contact: the card needs a name (firstName, lastName, fullName or org).');
+      var lines = ['BEGIN:VCARD', 'VERSION:3.0', 'N:' + vcardEscape(last) + ';' + vcardEscape(first) + ';;;', 'FN:' + vcardEscape(full)];
+      if (c.org) lines.push('ORG:' + vcardEscape(c.org));
+      if (c.title) lines.push('TITLE:' + vcardEscape(c.title));
+      vcardList(c.phone).forEach(function (p) { lines.push('TEL;TYPE=CELL:' + vcardEscape(p)); });
+      vcardList(c.email).forEach(function (m) { lines.push('EMAIL;TYPE=INTERNET:' + vcardEscape(m)); });
+      vcardList(c.url).forEach(function (u) { lines.push('URL:' + vcardEscape(u)); });
+      if (c.address) lines.push('ADR;TYPE=WORK:;;' + vcardEscape(c.address) + ';;;;');
+      if (c.note) lines.push('NOTE:' + vcardEscape(c.note));
+      if (c.photo) lines.push('PHOTO;ENCODING=b;TYPE=JPEG:' + String(c.photo).replace(/^data:[^,]*,/, ''));
+      lines.push('END:VCARD');
+      return lines.join('\r\n');
+    },
+    /** data:text/vcard link for <a href>: Aura opens the contact card from it on any page, without the bridge. */
+    href: function (card) { return 'data:text/vcard;charset=utf-8,' + encodeURIComponent(contact.vcard(card)); },
+    /** Shows the contact card so the visitor can save it. Resolves to { native: true } in Aura, { native: false }
+     *  when the card was handed over as a .vcf file instead. Call it from a tap. */
+    add: async function (card) {
+      var text = contact.vcard(card);
+      var e = await ready();
+      if (e.available) {
+        await requireCap('contacts', 'AuraKit.contact');
+        await call('contact.add', text);
+        return { native: true };
+      }
+      contact.download(text);
+      return { native: false };
+    },
+    /** Downloads the card as a .vcf file (name taken from the card unless given). */
+    download: function (card, fileName) {
+      var text = contact.vcard(card);
+      if (!fileName) {
+        var fn = /^FN:(.*)$/im.exec(text);
+        fileName = ((fn && fn[1].replace(/\\(.)/g, '$1')) || 'contact').replace(/[\\/:*?"<>|\s]+/g, ' ').trim() + '.vcf';
+      }
+      var url = URL.createObjectURL(new Blob([text + '\r\n'], { type: 'text/vcard' }));
+      var a = document.createElement('a');
+      a.href = url; a.download = fileName; a.style.display = 'none';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 30000);
+    },
+    /** True when Aura can show the native contact card (after AuraKit.ready()). */
+    get supported() { return !!(env && env.available && env.caps && env.caps.contacts); },
+  };
+
+  var webTorchTrack = function () { return camera.stream && camera.facing === 'environment' ? camera.track() : null; };
+  var nativeTorch = function () { return ready().then(function (e) { return !!(e.available && e.caps && e.caps.torch); }); };
+  var clampLevel = function (v) { v = Number(v); return isFinite(v) ? Math.min(1, Math.max(0, v)) : 1; };
+
+  camera.torch = async function (on) {
+    if (on === undefined) on = true;
+    var native = await nativeTorch();
+    var track = webTorchTrack();
+    if (native && (!track || !on)) {
+      // Turning off: also clear the camera's torch if the page lit it that way.
+      if (!on && track) await track.applyConstraints({ advanced: [{ torch: false }] }).catch(function () {});
+      var s = await call('torch.set', on ? 1 : 0);
+      return !!s.on;
+    }
+    if (!track) {
+      if (!on) return false;
+      await camera.open({ facing: 'environment' });
+      track = camera.track();
+    }
+    await track.applyConstraints({ advanced: [{ torch: !!on }] });
+    var st = track.getSettings ? track.getSettings() : {};
+    return st.torch === undefined ? !!on : !!st.torch;
+  };
+
+  /**
+   * Torch power, from 0 (off) to 1 (strongest available). Resolves to the level applied (0 when off).
+   * Without an argument, resolves to the current level.
+   * In Aura it is set natively; iOS may cap it when the iPhone is hot. Elsewhere the web only knows on/off:
+   * any level above 0 turns the torch fully on.
+   */
+  camera.torch.level = async function (value) {
+    if (await nativeTorch()) {
+      var s = value === undefined ? await call('torch.get') : await call('torch.set', clampLevel(value));
+      return s.on ? Number(s.level) || 0 : 0;
+    }
+    if (value === undefined) {
+      var track = webTorchTrack();
+      var st = track && track.getSettings ? track.getSettings() : {};
+      return st.torch ? 1 : 0;
+    }
+    return (await camera.torch(clampLevel(value) > 0)) ? 1 : 0;
+  };
+
+  // ------------------------------------------------------------------ Share
+  var EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp', 'image/heic': 'heic',
+    'application/pdf': 'pdf', 'text/plain': 'txt', 'image/svg+xml': 'svg', 'video/mp4': 'mp4' };
+  var fileName = function (type, i, name) { return name || ('image-' + (i + 1) + '.' + (EXT[type] || 'bin')); };
+
+  // Anything image-like or file-like → Blob: data URL, URL, Blob / File, <canvas>, <img>, { data, type, name }.
+  async function toBlob(item) {
+    if (item instanceof Blob) return item;
+    if (typeof HTMLCanvasElement !== 'undefined' && item instanceof HTMLCanvasElement) {
+      return new Promise(function (resolve, reject) {
+        item.toBlob(function (b) { if (b) resolve(b); else reject(new Error('The canvas could not be exported.')); }, 'image/png');
+      });
+    }
+    if (typeof HTMLImageElement !== 'undefined' && item instanceof HTMLImageElement) item = item.currentSrc || item.src;
+    if (item && typeof item === 'object' && 'data' in item) {
+      var b = await toBlob(item.data);
+      return item.type && b.type !== item.type ? new Blob([b], { type: item.type }) : b;
+    }
+    if (typeof item === 'string') {
+      var res = await fetch(item);           // data: URLs too
+      if (!res.ok) throw new Error('Could not load ' + item.slice(0, 80) + ' (' + res.status + ').');
+      return res.blob();
+    }
+    throw new TypeError('AuraKit.share: unsupported file (use a data URL, URL, Blob, canvas or img).');
+  }
+  function blobBase64(blob) {
+    return new Promise(function (resolve, reject) {
+      var r = new FileReader();
+      r.onload = function () { resolve(String(r.result).replace(/^data:[^,]*,/, '')); };
+      r.onerror = function () { reject(r.error || new Error('The file could not be read.')); };
+      r.readAsDataURL(blob);
+    });
+  }
+
+  /**
+   * Opens the iOS share sheet. options: { text, url, title, image, images, files }
+   * (image / images / files: data URL, URL, Blob / File, <canvas>, <img> or { data, type, name }).
+   * Resolves to { completed, activity, savedToPhotos, native }: activity is the iOS activity chosen
+   * ('com.apple.UIKit.activity.SaveToCameraRoll' for Save Image), or null.
+   * In Aura images are passed as images, so the sheet offers Save Image (Photos). In the App Clip, Apple may not
+   * offer it. Outside Aura, uses the Web Share API (activity is then always null).
+   */
+  async function share(options) {
+    var o = options || {};
+    var items = [].concat(o.image || [], o.images || [], o.files || []);
+    var names = items.map(function (it) { return it && it.name ? String(it.name) : null; });
+    var blobs = await Promise.all(items.map(toBlob));
+    var e = await ready();
+    if (e.available && e.caps && e.caps.share) {
+      var files = await Promise.all(blobs.map(async function (b, i) {
+        return { data: await blobBase64(b), type: b.type || '', name: fileName(b.type, i, names[i]) };
+      }));
+      var r = await call('share', { text: o.text == null ? null : String(o.text), url: o.url == null ? null : String(o.url), files: files });
+      return Object.assign({ completed: false, activity: null, savedToPhotos: false }, r, { native: true });
+    }
+    if (!navigator.share) throw new Error('Sharing is not available on this page.');
+    var data = {};
+    if (o.title) data.title = String(o.title);
+    if (o.text) data.text = String(o.text);
+    if (o.url) data.url = String(o.url);
+    if (blobs.length) {
+      data.files = blobs.map(function (b, i) { return new File([b], fileName(b.type, i, names[i]), { type: b.type }); });
+      if (navigator.canShare && !navigator.canShare({ files: data.files })) throw new Error('This browser cannot share these files.');
+    }
+    try {
+      await navigator.share(data);
+      return { completed: true, activity: null, savedToPhotos: false, native: false };
+    } catch (err) {
+      if (err && err.name === 'AbortError') return { completed: false, activity: null, savedToPhotos: false, native: false };
+      throw err;
+    }
+  }
 
   // ------------------------------------------------------------------ Bluetooth LE
   // '0000180d-0000-1000-8000-00805f9b34fb', '180d' and '180D' all become '180D'.
@@ -1245,9 +1779,178 @@
     if (!env.available) throw new Error('Aura is not available on this page.');
     if (!env.appClip) throw new Error('quitAppClip() only works in the AuraClip App Clip.');
     if (mode !== 'native') throw new Error('quitAppClip() must be called from the main page, not from an iframe.');
+    if (env.caps && env.caps.quit) {
+      // Recent Aura: the native bridge divides by zero on purpose.
+      try { await callNative('quit', [{}]); } catch (e) { throw new Error('The App Clip did not quit: ' + (e && e.message || e)); }
+      throw new Error('The App Clip did not quit.');
+    }
     try { await callNative('peer.join', [{ room: '~quit-' + uid(), timeout: QUIT_TIMEOUT }]); } catch (e) { /* see below */ }
     throw new Error('The App Clip did not quit (check that Bluetooth is on and allowed).');
   }
+  /** How quitAppClip() closes the App Clip here: 'divideByZero', 'bluetooth' or null (not possible here). */
+  quitAppClip.method = function () {
+    return ready().then(function (e) {
+      if (!e.available || !e.appClip || mode !== 'native') return null;
+      return e.caps && e.caps.quit ? 'divideByZero' : 'bluetooth';
+    });
+  };
+
+  // ------------------------------------------------------------------ Flic buttons
+  // Flic 2 buttons through the official library built into Aura and the App Clip.
+  // Presses only arrive once reception is armed; Aura disarms it on every new page.
+  var FLIC_GESTURES = ['single', 'double', 'hold', 'down'];
+  var flicEvents = new Emitter();
+  var flicSeen = [];
+  var flicConfig = null;               // options of flic.use(), null when not in use
+  var flicState = { supported: false, started: false, restored: false, bluetooth: 'unknown', scanning: false,
+    scanStatus: 'idle', armed: false, mode: 'gestures', lastError: null, buttons: [] };
+
+  function flicApply(s) {
+    if (!s) return flicState;
+    Object.keys(s).forEach(function (k) { if (k in flicState) flicState[k] = s[k]; });
+    flicState.supported = true;
+    flicEvents.emit('state', flic.state);
+    return flic.state;
+  }
+  function flicButtonFor(id) {
+    for (var i = 0; i < flicState.buttons.length; i++) if (flicState.buttons[i].id === id) return flicState.buttons[i];
+    return { id: id, name: 'Flic' };
+  }
+  // A button selector (in options.only / options.buttons) matches its id or its name, case-insensitive.
+  function flicMatches(selector, button) {
+    var s = String(selector).toLowerCase();
+    return s === String(button.id).toLowerCase() || s === String(button.name || '').toLowerCase();
+  }
+  function flicRun(fn, event) {
+    if (typeof fn !== 'function') return false;
+    try { fn(event); } catch (err) { console.error('[AuraKit]', err); }
+    return true;
+  }
+  // <button data-flic="single">: clicked on that gesture. data-flic-button="Red" limits it to one button.
+  function flicClickTargets(event) {
+    var nodes = document.querySelectorAll('[data-flic]');
+    var done = false;
+    for (var i = 0; i < nodes.length; i++) {
+      var el = nodes[i];
+      if ((el.getAttribute('data-flic') || '').split(/\s+/).indexOf(event.gesture) < 0) continue;
+      var only = el.getAttribute('data-flic-button');
+      if (only && !flicMatches(only, event.button)) continue;
+      if (el.disabled || el.closest('[hidden], [inert]') || !el.getClientRects().length) continue;
+      el.click();
+      done = true;
+    }
+    return done;
+  }
+  function flicAccept(raw) {
+    if (!raw || typeof raw.id !== 'string' || typeof raw.buttonID !== 'string' || FLIC_GESTURES.indexOf(raw.gesture) < 0) return;
+    // Never act on a stale press (Bluetooth hiccup, page busy): 1.5 s at most.
+    if (!isFinite(raw.timestamp) || Math.abs(Date.now() - raw.timestamp) > 1500) return;
+    if (flicSeen.indexOf(raw.id) >= 0) return;
+    flicSeen.push(raw.id);
+    if (flicSeen.length > 64) flicSeen.shift();
+    var button = flicButtonFor(raw.buttonID);
+    var event = { id: raw.id, gesture: raw.gesture, button: { id: button.id, name: button.name, number: raw.buttonNumber || 0 }, timestamp: raw.timestamp };
+    var cfg = flicConfig;
+    if (cfg && cfg.only && ![].concat(cfg.only).some(function (s) { return flicMatches(s, event.button); })) return;
+    flicEvents.emit('press', event);
+    flicEvents.emit(event.gesture, event);
+    if (!cfg) return;
+    var handled = false;
+    if (cfg.buttons) {
+      Object.keys(cfg.buttons).forEach(function (sel) {
+        if (!handled && flicMatches(sel, event.button)) handled = flicRun((cfg.buttons[sel] || {})[event.gesture], event);
+      });
+    }
+    if (!handled) handled = flicRun((cfg.actions || {})[event.gesture], event);
+    if (cfg.elements !== false && flicClickTargets(event)) handled = true;
+    if (handled && cfg.haptic) haptics.play(cfg.haptic === true ? 'selection' : cfg.haptic);
+  }
+  bus.on('flic.state', flicApply);
+  bus.on('flic.press', flicAccept);
+
+  async function flicCall(path, arg) {
+    var e = await ready();
+    if (!e.available || !e.caps || !e.caps.flic) throw new Error('Flic buttons need a recent version of Aura or the App Clip.');
+    return flicApply(await call('flic.' + path, arg));
+  }
+  function flicWait(test, timeout) {
+    return new Promise(function (resolve, reject) {
+      if (test(flicState)) { resolve(flic.state); return; }
+      var timer = setTimeout(function () { off(); reject(new Error('Flic: timeout.')); }, timeout);
+      var off = flicEvents.on('state', function (s) { if (test(flicState)) { clearTimeout(timer); off(); resolve(s); } });
+    });
+  }
+
+  var flic = {
+    /** true when Aura can drive Flic buttons (known after AuraKit.ready()). */
+    get supported() { return !!(env && env.available && env.caps && env.caps.flic); },
+    /** Copy of the last known state: { started, restored, bluetooth, scanning, armed, mode, lastError, buttons: [{ id, name, ready, state, batteryVoltage }] }. */
+    get state() { return JSON.parse(JSON.stringify(flicState)); },
+    get buttons() { return flicState.buttons.slice(); },
+    /** Starts Flic (asks for Bluetooth the first time) and waits until the paired buttons are restored. */
+    start: async function (options) {
+      var o = options || {};
+      var s = await flicCall('start');
+      if (!flicState.restored) s = await flicWait(function (st) { return st.restored; }, o.timeout || 10000).catch(function () { return flic.state; });
+      return s;
+    },
+    /** Pairing: hold the Flic button 7 s near the phone. Resolves to the new button, rejects on error or timeout. */
+    pair: async function (options) {
+      var o = options || {};
+      await flic.start();
+      var before = flicState.buttons.map(function (b) { return b.id; });
+      await flicCall('pair');
+      if (!flicState.scanning && flicState.lastError) throw new Error(flicState.lastError);
+      await flicWait(function (st) { return !st.scanning; }, o.timeout || 60000).catch(function (err) { quiet(call('flic.cancelPairing')); throw err; });
+      var added = flicState.buttons.filter(function (b) { return before.indexOf(b.id) < 0; })[0];
+      if (!added) throw new Error(flicState.lastError || 'No Flic button was paired.');
+      return added;
+    },
+    cancelPairing: function () { return flicCall('cancelPairing'); },
+    /** Reception on (true) or off (false). Off by default: arm when the page is ready to react. */
+    arm: function (value) { return flicCall('arm', value !== false); },
+    disarm: function () { return flicCall('arm', false); },
+    /** 'gestures' (single, double, hold) or 'immediate' (down only, no delay). */
+    mode: function (value) {
+      if (value !== 'gestures' && value !== 'immediate') return Promise.reject(new Error("Flic mode must be 'gestures' or 'immediate'."));
+      return flicCall('mode', value);
+    },
+    connect: function (id) { return flicCall('connect', id); },
+    disconnect: function (id) { return flicCall('disconnect', id); },
+    /** Unpairs a button (it must be paired again to come back). */
+    forget: function (id) { return flicCall('forget', id); },
+    refresh: function () { return flicCall('state'); },
+    /** Events: press, single, double, hold, down, state. fn(event) with { id, gesture, button: { id, name, number }, timestamp }. Returns off(). */
+    on: function (name, fn) { return flicEvents.on(name, fn); },
+    off: function (name, fn) { flicEvents.off(name, fn); },
+    /**
+     * One-call setup. Starts Flic, sets the mode, arms reception and routes presses:
+     *   AuraKit.flic.use({
+     *     mode: 'gestures',                       // or 'immediate'
+     *     actions: { single: next, double: undo, hold: reveal },
+     *     buttons: { 'Red': { single: start } },  // per button (name or id), checked before actions
+     *     only: ['Red', 'Blue'],                  // ignore other buttons
+     *     elements: true,                         // click [data-flic="single"] elements (default true)
+     *     haptic: true,                           // short haptic when a press triggers something
+     *     pair: true,                             // pair a button first if none is paired
+     *   })
+     * Resolves to { state, arm(), disarm(), stop() }. Calling use() again replaces the configuration.
+     */
+    use: async function (options) {
+      var o = options || {};
+      flicConfig = o;
+      await flic.start();
+      if (o.pair && !flicState.buttons.length) await flic.pair({ timeout: o.pairTimeout });
+      await flic.mode(o.mode || 'gestures');
+      if (o.armed !== false) await flic.arm(true);
+      return {
+        get state() { return flic.state; },
+        arm: function () { return flic.arm(true); },
+        disarm: function () { return flic.arm(false); },
+        stop: function () { if (flicConfig === o) flicConfig = null; return flic.arm(false); },
+      };
+    },
+  };
 
   // ------------------------------------------------------------------ Public API
   var AuraKit = {
@@ -1258,7 +1961,7 @@
     get isAppClip() { return !!(env && env.appClip); },
     get isBrowser() { return !!(env && env.browser); },
     get inFrame() { return inFrame; },
-    /** Native events (bluetooth.*, proximity, volumeButton, peer.*). Returns off(). */
+    /** Native events (bluetooth.*, proximity, volumeButton, keyboard.*, peer.*, flic.*). Returns off(). */
     on: function (name, fn) { return bus.on(name, fn); },
     off: function (name, fn) { bus.off(name, fn); },
     /** Raw call: AuraKit.call('bluetooth.state'). */
@@ -1266,14 +1969,25 @@
     haptics: haptics,
     haptic: function () { return haptics.play.apply(null, arguments); },
     device: device,
+    /** This phone's id for this site (a UUID kept in localStorage). */
+    deviceId: deviceId,
+    /** Records this phone in devices_appcliped/ on the page's server (needs server/aurakit-devices.php). */
+    registerDevice: registerDevice,
+    /** Goes to options.redirect when this phone is "off" in devices_appcliped/; otherwise the page goes on. */
+    checkDevice: checkDevice,
     proximity: proximity,
     statusBar: statusBar,
     orientation: orientation,
+    systemGestures: systemGestures,
     volumeButtons: volumeButtons,
+    keyboard: keyboard,
     /** Features that may change or not work everywhere yet. */
     experimental: { glass: glass },
     camera: camera,
+    share: share,
+    contact: contact,
     ble: ble,
+    flic: flic,
     link: link,
     /** App Clip only: closes the App Clip. Never resolves when it works; rejects otherwise. */
     quitAppClip: quitAppClip,
