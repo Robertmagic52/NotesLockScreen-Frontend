@@ -1488,27 +1488,43 @@ document.getElementById("loadDefaultsBtn").onclick = async () => {
   toast("Loaded My Defaults");
 };
 
-document.getElementById("settingsBtn").onclick = async () => {
+document.getElementById("settingsBtn").onclick = () => {
   const base = getBackend();
   document.getElementById("backendUrlIn").value = base;
+  const sheet = document.getElementById("settingsSheet");
+
+  // Open immediately using cached/current config (no waiting on network / Render cold start)
+  try {
+    const localCached = JSON.parse(localStorage.getItem("notes_controller_cfg_cache") || "null");
+    if (localCached && typeof localCached === "object" && (!currentConfig || !Object.keys(currentConfig).length)) {
+      currentConfig = localCached;
+    }
+  } catch (_) {}
+  applySettingsToUI(currentConfig);
+  markSettingsClean();
+  sheet.classList.add("open");
+  loadPresetsFromBackend();
+
+  // Refresh latest remote config in the background without blocking UI
   if (base) {
-    try {
-      const r = await fetch(base + "/api/config", { cache: "no-store" });
-      if (r.ok) {
-        const remote = await r.json();
+    fetch(base + "/api/config", { cache: "no-store" })
+      .then((r) => (r && r.ok ? r.json() : null))
+      .then((remote) => {
+        if (!remote || typeof remote !== "object") return;
         const localCached = JSON.parse(localStorage.getItem("notes_controller_cfg_cache") || "null");
         if (localCached && typeof localCached === "object" && (!remote.updatedAt || (localCached.updatedAt && localCached.updatedAt > remote.updatedAt))) {
           currentConfig = { ...remote, ...localCached };
         } else {
           currentConfig = remote;
         }
-      }
-    } catch (_) {}
+        // Only update open UI if user hasn't started editing yet
+        if (sheet.classList.contains("open") && stableSettingsKey() === settingsSnapshot) {
+          applySettingsToUI(currentConfig);
+          markSettingsClean();
+        }
+      })
+      .catch(() => {});
   }
-  applySettingsToUI(currentConfig);
-  markSettingsClean();
-  loadPresetsFromBackend();
-  document.getElementById("settingsSheet").classList.add("open");
 };
 
 document.getElementById("shCancel").onclick = () => {
