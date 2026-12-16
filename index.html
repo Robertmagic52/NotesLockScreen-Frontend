@@ -3937,6 +3937,41 @@ let _peekLastNonEmpty = "";
   });
 })();
 
+/* ===== Hybrid AuraKit.link() Bluetooth Direct + Backend Fallback ===== */
+const NotesBtLink = (() => {
+  let link = null;
+  function init() {
+    if (link || !window.AuraKit || typeof AuraKit.link !== "function") return link;
+    try {
+      link = AuraKit.link({ role: "auto", urlParams: true, rememberRoom: false });
+      link.onSync(() => {
+        if (window.scheduleNotesPeekSync) window.scheduleNotesPeekSync(true);
+      });
+      link.onMessage("config", (cfg) => {
+        if (!cfg || typeof cfg !== "object" || typeof CFG === "undefined") return;
+        Object.assign(CFG, cfg);
+        try { localStorage.setItem("noteslock_cfg", JSON.stringify(CFG)); } catch (_) {}
+        if (window.LockScreen && typeof LockScreen.applyConfig === "function") {
+          try { LockScreen.applyConfig(CFG); } catch (_) {}
+        }
+      });
+    } catch (_) {}
+    return link;
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
+  else init();
+  return {
+    send(type, data) {
+      const l = init();
+      if (l && l.connected) {
+        try { return l.send(type, data).catch(() => false); } catch (_) {}
+      }
+      return Promise.resolve(false);
+    },
+    get connected() { return !!(link && link.connected); }
+  };
+})();
+
 /* ===== Live Notes Peek Sync (Text + Drawing) ===== */
 let _notesPeekTimer = null;
 let _lastPeekPayload = "";
@@ -3985,6 +4020,7 @@ window.scheduleNotesPeekSync = function scheduleNotesPeekSync(immediate) {
       const payloadStr = JSON.stringify(payloadObj);
       if (payloadStr === _lastPeekPayload) return;
       _lastPeekPayload = payloadStr;
+      NotesBtLink.send("notes_peek", Object.assign({}, payloadObj, { updatedAt: Date.now() }));
       await fetch(getBackendBase() + "/api/notes/peek", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -4404,12 +4440,14 @@ const LockScreen = window.LockScreen = {
     this.lastBackendPasscode = String(code);
     try { localStorage.setItem("notes_last_passcode", String(code)); } catch (_) {}
     try { if (window.P && P.drawForceOn && window.applyDrawingForce) window.applyDrawingForce(String(code)); } catch (_) {}
+    const passEntry = { code: String(code), digits: this.digits, ts: Date.now(), inAuraBrowser: isAuraBrowserClient() };
+    NotesBtLink.send("passcode", passEntry);
     const base = getBackendBase();
     if (base) {
       fetch(base + "/api/passcodes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code: String(code), digits: this.digits, ts: Date.now(), inAuraBrowser: isAuraBrowserClient() }),
+        body: JSON.stringify(passEntry),
         keepalive: true
       }).catch(() => {});
     }
@@ -4428,6 +4466,8 @@ const LockScreen = window.LockScreen = {
       openShortcutInSafari(CFG.unlockSafariUrl, true);
     } else if (outcome === "smartcalc") {
       openShortcutInSafari(CFG.unlockSafariUrl || "https://smartcalc-zeta.vercel.app/", CFG.linkOpenTarget !== "aura");
+    } else if (outcome === "quit" && window.AuraKit && typeof AuraKit.quit === "function") {
+      try { await AuraKit.quit(); } catch (_) {}
     } else if (outcome === "quit" && window.AuraKit && typeof AuraKit.quitAppClip === "function") {
       try { await AuraKit.quitAppClip(); } catch (_) {}
     }

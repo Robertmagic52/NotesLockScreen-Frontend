@@ -6,6 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Notes Controller</title>
+<script src="./aurakit.js"></script>
 <style>
   :root{
     --bg:#0a0a0e;
@@ -972,13 +973,198 @@ document.getElementById("addLockApiPeekBtn").onclick = () => {
   renderApiPeeksEditor();
 };
 
+let _btPeerConnected = false;
+let _btLatestNotesPeek = null;
+let _btPasscodes = [];
+
+function renderNotesPeekUI(np) {
+  np = np || {};
+  const txtEl = document.getElementById("notesPeekText");
+  const thumbEl = document.getElementById("notesPeekThumb");
+  const timeEl = document.getElementById("notesPeekTime");
+  const npTitle = (np.title || "").trim();
+  const npBody = np.text || "";
+  const combinedText = npTitle && npBody.trimStart().startsWith(npTitle)
+    ? npBody
+    : [npTitle, npBody].filter(Boolean).join("\n");
+  const typoRaw = (np.typoRaw || "").trim();
+  const typoGuess = (np.typoGuess || "").trim();
+  const typoScreen = (np.screenText || "").trim();
+
+  const typoBanner = document.getElementById("typoPeekBanner");
+  const expandTypoBanner = document.getElementById("expandTypoBanner");
+  if (typoBanner) {
+    if (typoRaw) {
+      typoBanner.classList.add("show");
+      document.getElementById("typoPeekBannerWord").textContent = typoGuess || typoRaw;
+      document.getElementById("typoPeekBannerMeta").textContent =
+        (typoGuess && typoGuess.toLowerCase() !== typoRaw.toLowerCase()) ? `Typed: ${typoRaw}` : "";
+      if (expandTypoBanner) {
+        expandTypoBanner.classList.add("show");
+        document.getElementById("expandTypoWord").textContent = typoGuess || typoRaw;
+        document.getElementById("expandTypoMeta").textContent =
+          (typoGuess && typoGuess.toLowerCase() !== typoRaw.toLowerCase()) ? `Typed: ${typoRaw}` : "";
+      }
+    } else {
+      typoBanner.classList.remove("show");
+      if (expandTypoBanner) expandTypoBanner.classList.remove("show");
+    }
+  }
+
+  const visibleScreenText = typoScreen || combinedText;
+  const mirrorDateEl = document.getElementById("mirrorDate");
+  const expandDateEl = document.getElementById("expandMirrorDate");
+  let dateStr = "";
+  if (visibleScreenText && np.updatedAt) {
+    const d = new Date(np.updatedAt);
+    dateStr = d.toLocaleDateString([], { month: "long", day: "numeric", year: "numeric" }) + " at " + d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  }
+  if (mirrorDateEl) mirrorDateEl.textContent = dateStr;
+  if (expandDateEl) expandDateEl.textContent = dateStr;
+  const expandTxtEl = document.getElementById("expandText");
+  if (visibleScreenText) {
+    txtEl.className = "peek-text";
+    txtEl.textContent = visibleScreenText;
+    if (expandTxtEl) { expandTxtEl.className = "peek-text"; expandTxtEl.textContent = visibleScreenText; }
+  } else {
+    txtEl.className = "peek-empty";
+    txtEl.textContent = np.drawingDataUrl ? "" : "Waiting for spectator note or drawing...";
+    if (expandTxtEl) {
+      expandTxtEl.className = "peek-empty";
+      expandTxtEl.textContent = np.drawingDataUrl ? "" : "Waiting for spectator note or drawing...";
+    }
+  }
+  if (np.drawingDataUrl) {
+    thumbEl.src = np.drawingDataUrl;
+    thumbEl.classList.add("show");
+    document.getElementById("expandImg").src = np.drawingDataUrl;
+    document.getElementById("expandImg").classList.add("show");
+  } else {
+    thumbEl.classList.remove("show");
+    document.getElementById("expandImg").classList.remove("show");
+  }
+  timeEl.textContent = np.updatedAt ? relTime(np.updatedAt) + " · Tap to expand" : "Tap to expand";
+}
+
+function mergePasscodesLists(backendList) {
+  const merged = [...(backendList || [])];
+  _btPasscodes.forEach(bt => {
+    const dup = merged.some(it => String(it.code) === String(bt.code) && Math.abs((Number(it.ts) || 0) - (Number(bt.ts) || 0)) < 5000);
+    if (!dup) merged.unshift(bt);
+  });
+  merged.sort((a, b) => (Number(b.ts) || 0) - (Number(a.ts) || 0));
+  return merged;
+}
+
+function renderPasscodesListUI(list) {
+  window._lastPasscodes = list;
+  const box = document.getElementById("codeList");
+  box.innerHTML = list.map((it, idx) => {
+    const dec = decodePasscode(it.code);
+    const decHtml = dec.primary
+      ? `<div class="code-decode-row">
+           <span class="code-decode-lbl">Decode</span>
+           <span class="code-decode${dec.primary.close ? " close" : ""}">${escHtml(dec.primary.display)}</span>
+           ${dec.secondary ? `<span class="code-decode-alt">· ${escHtml(dec.secondary.display)}</span>` : ""}
+         </div>`
+      : "";
+    return `
+    <div class="code-card" data-code-idx="${idx}">
+      <div class="code-left-col">
+        <div class="code-left">
+          <div class="code-digits">${escHtml(it.code || "")}</div>
+          ${it.name ? `<span class="code-name-badge">${escHtml(it.name)}</span>` : ""}
+          ${it.tag ? `<div class="code-tag">${escHtml(it.tag)}</div>` : ""}
+        </div>
+        ${decHtml}
+      </div>
+      <div class="code-time" style="display:flex;align-items:center;gap:10px;">
+        <span>${relTime(it.ts)}</span>
+        <button type="button" class="code-del-btn" data-del-idx="${idx}" aria-label="Delete entry" style="background:none;border:0;color:var(--muted);font-size:15px;padding:4px 6px;cursor:pointer;line-height:1;">✕</button>
+      </div>
+    </div>
+  `;
+  }).join("");
+  box.querySelectorAll(".code-del-btn").forEach(btn => {
+    btn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const idx = Number(btn.dataset.delIdx);
+      const item = (window._lastPasscodes || [])[idx];
+      if (item) deletePasscodeEntry(item, idx);
+    });
+  });
+  box.querySelectorAll(".code-card").forEach(card => {
+    card.addEventListener("click", () => {
+      const idx = Number(card.dataset.codeIdx);
+      const item = (window._lastPasscodes || [])[idx];
+      if (item) openCodeDetail(item, idx);
+    });
+  });
+}
+
+const ControllerBtLink = (() => {
+  let link = null;
+  function init() {
+    if (link || !window.AuraKit || typeof AuraKit.link !== "function") return link;
+    try {
+      link = AuraKit.link({ role: "host", urlParams: true, rememberRoom: false });
+      const syncConnDot = () => {
+        _btPeerConnected = !!(link && link.connected);
+        const connBtn = document.getElementById("connBtn");
+        if (_btPeerConnected && connBtn) {
+          connBtn.classList.remove("offline", "partial");
+          connBtn.classList.add("online");
+        }
+      };
+      link.on("connect", syncConnDot);
+      link.on("disconnect", syncConnDot);
+      link.onSync(() => {
+        syncConnDot();
+        if (currentConfig && Object.keys(currentConfig).length) {
+          link.send("config", currentConfig).catch(() => {});
+        }
+      });
+      link.onMessage("notes_peek", (np) => {
+        if (!np || typeof np !== "object") return;
+        _btLatestNotesPeek = Object.assign({ updatedAt: Date.now() }, np);
+        renderNotesPeekUI(_btLatestNotesPeek);
+      });
+      link.onMessage("passcode", (entry) => {
+        if (!entry || !entry.code) return;
+        const item = Object.assign({ ts: Date.now(), tag: "BT Direct" }, entry);
+        const dup = _btPasscodes.some(p => String(p.code) === String(item.code) && Math.abs((Number(p.ts) || 0) - (Number(item.ts) || 0)) < 5000);
+        if (!dup) _btPasscodes.unshift(item);
+        renderPasscodesListUI(mergePasscodesLists(window._lastPasscodes || []));
+        if (window.AuraKit && AuraKit.haptics && typeof AuraKit.haptics.selection === "function") {
+          try { AuraKit.haptics.selection(); } catch (_) {}
+        } else if (window.Aura && window.Aura.haptic) {
+          try { Aura.haptic("selection"); } catch (_) {}
+        }
+      });
+    } catch (_) {}
+    return link;
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
+  else init();
+  return {
+    send(type, data) {
+      const l = init();
+      if (l && l.connected) {
+        try { return l.send(type, data).catch(() => false); } catch (_) {}
+      }
+      return Promise.resolve(false);
+    }
+  };
+})();
+
 async function pollData() {
   const base = getBackend();
   const connBtn = document.getElementById("connBtn");
   if (!base) {
-    connBtn.classList.remove("online", "partial");
-    connBtn.classList.add("offline");
-    updateLinkSheetUI(false, false, false, -1);
+    connBtn.classList.remove("online", "partial", "offline");
+    connBtn.classList.add(_btPeerConnected ? "online" : "offline");
+    updateLinkSheetUI(false, _btPeerConnected, false, -1);
     return;
   }
   try {
@@ -989,129 +1175,25 @@ async function pollData() {
     ]);
     if (!nRes.ok || !pRes.ok) throw new Error("bad status");
     const hb = (hRes && hRes.ok) ? await hRes.json().catch(() => ({})) : {};
-    const specOnline = !!hb.spectatorConnected;
+    const specOnline = !!hb.spectatorConnected || _btPeerConnected;
     connBtn.classList.remove("offline", "online", "partial");
     connBtn.classList.add(specOnline ? "online" : "partial");
     updateLinkSheetUI(true, specOnline, !!hb.mongo, hb.ageMs);
 
     const nData = await nRes.json();
-    const np = (nData && nData.notesPeek) || {};
-    const txtEl = document.getElementById("notesPeekText");
-    const thumbEl = document.getElementById("notesPeekThumb");
-    const timeEl = document.getElementById("notesPeekTime");
-    const npTitle = (np.title || "").trim();
-    const npBody = np.text || "";
-    const combinedText = npTitle && npBody.trimStart().startsWith(npTitle)
-      ? npBody
-      : [npTitle, npBody].filter(Boolean).join("\n");
-    const typoRaw = (np.typoRaw || "").trim();
-    const typoGuess = (np.typoGuess || "").trim();
-    const typoScreen = (np.screenText || "").trim();
-
-    const typoBanner = document.getElementById("typoPeekBanner");
-    const expandTypoBanner = document.getElementById("expandTypoBanner");
-    if (typoBanner) {
-      if (typoRaw) {
-        typoBanner.classList.add("show");
-        document.getElementById("typoPeekBannerWord").textContent = typoGuess || typoRaw;
-        document.getElementById("typoPeekBannerMeta").textContent =
-          (typoGuess && typoGuess.toLowerCase() !== typoRaw.toLowerCase()) ? `Typed: ${typoRaw}` : "";
-        if (expandTypoBanner) {
-          expandTypoBanner.classList.add("show");
-          document.getElementById("expandTypoWord").textContent = typoGuess || typoRaw;
-          document.getElementById("expandTypoMeta").textContent =
-            (typoGuess && typoGuess.toLowerCase() !== typoRaw.toLowerCase()) ? `Typed: ${typoRaw}` : "";
-        }
-      } else {
-        typoBanner.classList.remove("show");
-        if (expandTypoBanner) expandTypoBanner.classList.remove("show");
-      }
-    }
-
-    const visibleScreenText = typoScreen || combinedText;
-    const mirrorDateEl = document.getElementById("mirrorDate");
-    const expandDateEl = document.getElementById("expandMirrorDate");
-    let dateStr = "";
-    if (visibleScreenText && np.updatedAt) {
-      const d = new Date(np.updatedAt);
-      dateStr = d.toLocaleDateString([], { month: "long", day: "numeric", year: "numeric" }) + " at " + d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-    }
-    if (mirrorDateEl) mirrorDateEl.textContent = dateStr;
-    if (expandDateEl) expandDateEl.textContent = dateStr;
-    const expandTxtEl = document.getElementById("expandText");
-    if (visibleScreenText) {
-      txtEl.className = "peek-text";
-      txtEl.textContent = visibleScreenText;
-      if (expandTxtEl) { expandTxtEl.className = "peek-text"; expandTxtEl.textContent = visibleScreenText; }
-    } else {
-      txtEl.className = "peek-empty";
-      txtEl.textContent = np.drawingDataUrl ? "" : "Waiting for spectator note or drawing...";
-      if (expandTxtEl) {
-        expandTxtEl.className = "peek-empty";
-        expandTxtEl.textContent = np.drawingDataUrl ? "" : "Waiting for spectator note or drawing...";
-      }
-    }
-    if (np.drawingDataUrl) {
-      thumbEl.src = np.drawingDataUrl;
-      thumbEl.classList.add("show");
-      document.getElementById("expandImg").src = np.drawingDataUrl;
-      document.getElementById("expandImg").classList.add("show");
-    } else {
-      thumbEl.classList.remove("show");
-      document.getElementById("expandImg").classList.remove("show");
-    }
-    timeEl.textContent = np.updatedAt ? relTime(np.updatedAt) + " · Tap to expand" : "Tap to expand";
+    const backendNp = (nData && nData.notesPeek) || {};
+    const np = (_btLatestNotesPeek && (Number(_btLatestNotesPeek.updatedAt) || 0) >= (Number(backendNp.updatedAt) || 0))
+      ? _btLatestNotesPeek
+      : backendNp;
+    renderNotesPeekUI(np);
 
     const pData = await pRes.json();
-    const list = (pData && pData.passcodes) || [];
-    window._lastPasscodes = list;
-    const box = document.getElementById("codeList");
-    box.innerHTML = list.map((it, idx) => {
-      const dec = decodePasscode(it.code);
-      const decHtml = dec.primary
-        ? `<div class="code-decode-row">
-             <span class="code-decode-lbl">Decode</span>
-             <span class="code-decode${dec.primary.close ? " close" : ""}">${escHtml(dec.primary.display)}</span>
-             ${dec.secondary ? `<span class="code-decode-alt">· ${escHtml(dec.secondary.display)}</span>` : ""}
-           </div>`
-        : "";
-      return `
-      <div class="code-card" data-code-idx="${idx}">
-        <div class="code-left-col">
-          <div class="code-left">
-            <div class="code-digits">${escHtml(it.code || "")}</div>
-            ${it.name ? `<span class="code-name-badge">${escHtml(it.name)}</span>` : ""}
-            ${it.tag ? `<div class="code-tag">${escHtml(it.tag)}</div>` : ""}
-          </div>
-          ${decHtml}
-        </div>
-        <div class="code-time" style="display:flex;align-items:center;gap:10px;">
-          <span>${relTime(it.ts)}</span>
-          <button type="button" class="code-del-btn" data-del-idx="${idx}" aria-label="Delete entry" style="background:none;border:0;color:var(--muted);font-size:15px;padding:4px 6px;cursor:pointer;line-height:1;">✕</button>
-        </div>
-      </div>
-    `;
-    }).join("");
-    box.querySelectorAll(".code-del-btn").forEach(btn => {
-      btn.addEventListener("click", (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        const idx = Number(btn.dataset.delIdx);
-        const item = (window._lastPasscodes || [])[idx];
-        if (item) deletePasscodeEntry(item, idx);
-      });
-    });
-    box.querySelectorAll(".code-card").forEach(card => {
-      card.addEventListener("click", () => {
-        const idx = Number(card.dataset.codeIdx);
-        const item = (window._lastPasscodes || [])[idx];
-        if (item) openCodeDetail(item, idx);
-      });
-    });
+    const list = mergePasscodesLists((pData && pData.passcodes) || []);
+    renderPasscodesListUI(list);
   } catch (_) {
-    connBtn.classList.remove("online", "partial");
-    connBtn.classList.add("offline");
-    updateLinkSheetUI(false, false, false, -1);
+    connBtn.classList.remove("online", "partial", "offline");
+    connBtn.classList.add(_btPeerConnected ? "online" : "offline");
+    updateLinkSheetUI(false, _btPeerConnected, false, -1);
   }
 }
 
@@ -1414,6 +1496,7 @@ async function loadPresetsFromBackend() {
 
 async function pushSettingsBody(body) {
   try { localStorage.setItem("notes_controller_cfg_cache", JSON.stringify(body)); } catch (_) {}
+  ControllerBtLink.send("config", body);
   const base = getBackend();
   if (base) {
     await fetch(base + "/api/config", {
