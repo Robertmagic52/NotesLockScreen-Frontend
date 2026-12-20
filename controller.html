@@ -1393,19 +1393,56 @@ function applySettingsToUI(cfg) {
   document.getElementById("ntfyTopicIn").value = cfg.ntfyTopic || "";
   const ls = cfg.linkSafari || {};
   const fallbackSafari = (cfg.linkOpenTarget || "safari") !== "aura";
+  const shareCapableKeys = new Set(["shortcut", "lockCancel", "lockEmergency"]);
+  function renderSafariPill(btn, mode) {
+    btn.dataset.mode = mode === "share_file" ? "share_file" : (mode ? "safari" : "inapp");
+    btn.classList.toggle("on", mode === true || mode === "share_file");
+    if (mode === "share_file") {
+      btn.textContent = "Share File";
+      btn.style.background = "rgba(99,102,241,0.28)";
+      btn.style.color = "#c7d2fe";
+      btn.style.borderColor = "rgba(129,140,248,0.5)";
+    } else {
+      btn.textContent = mode ? "Safari" : "In-App";
+      btn.style.background = "";
+      btn.style.color = "";
+      btn.style.borderColor = "";
+    }
+  }
   document.querySelectorAll(".safari-pill[data-safari-key]").forEach(btn => {
     const k = btn.dataset.safariKey;
-    const isSaf = typeof ls[k] === "boolean" ? ls[k] : fallbackSafari;
-    btn.classList.toggle("on", isSaf);
-    btn.textContent = isSaf ? "Safari" : "In-App";
+    const rawVal = ls[k];
+    const mode = (rawVal === "share_file" && shareCapableKeys.has(k))
+      ? "share_file"
+      : (typeof rawVal === "boolean" ? rawVal : fallbackSafari);
+    renderSafariPill(btn, mode);
   });
 }
 
 document.querySelectorAll(".safari-pill[data-safari-key]").forEach(btn => {
   btn.addEventListener("click", () => {
-    const next = !btn.classList.contains("on");
-    btn.classList.toggle("on", next);
-    btn.textContent = next ? "Safari" : "In-App";
+    const k = btn.dataset.safariKey;
+    const canShare = k === "shortcut" || k === "lockCancel" || k === "lockEmergency";
+    const cur = btn.dataset.mode || (btn.classList.contains("on") ? "safari" : "inapp");
+    let next;
+    if (canShare) {
+      next = cur === "safari" ? "share_file" : (cur === "share_file" ? false : true);
+    } else {
+      next = cur !== "safari";
+    }
+    btn.dataset.mode = next === "share_file" ? "share_file" : (next ? "safari" : "inapp");
+    btn.classList.toggle("on", next === true || next === "share_file");
+    if (next === "share_file") {
+      btn.textContent = "Share File";
+      btn.style.background = "rgba(99,102,241,0.28)";
+      btn.style.color = "#c7d2fe";
+      btn.style.borderColor = "rgba(129,140,248,0.5)";
+    } else {
+      btn.textContent = next ? "Safari" : "In-App";
+      btn.style.background = "";
+      btn.style.color = "";
+      btn.style.borderColor = "";
+    }
     if (typeof scheduleControllerAutoSave === "function") scheduleControllerAutoSave(true);
   });
 });
@@ -1413,7 +1450,8 @@ document.querySelectorAll(".safari-pill[data-safari-key]").forEach(btn => {
 function collectSettingsBody() {
   const linkSafari = {};
   document.querySelectorAll(".safari-pill[data-safari-key]").forEach(btn => {
-    linkSafari[btn.dataset.safariKey] = btn.classList.contains("on");
+    const m = btn.dataset.mode;
+    linkSafari[btn.dataset.safariKey] = m === "share_file" ? "share_file" : (m ? m === "safari" : btn.classList.contains("on"));
   });
   return {
     unlockOutcome: document.getElementById("unlockOutcomeIn").value,

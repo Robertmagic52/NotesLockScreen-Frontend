@@ -3757,10 +3757,50 @@ function toSafariUrl(u) {
   return u;
 }
 
+let _notesShortcutFileCache = { url: "", file: null };
+window.shareSignedNotesShortcutFile = async function shareSignedNotesShortcutFile(rawUrl) {
+  let u = String(rawUrl || "").trim();
+  if (!u) return false;
+  if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(u)) u = "https://" + u;
+  try {
+    let file = (_notesShortcutFileCache.url === u) ? _notesShortcutFileCache.file : null;
+    if (!file) {
+      const isIcloud = /icloud\.com\/shortcuts\/[a-f0-9]{16,64}/i.test(u);
+      const base = getBackendBase();
+      const fetchUrl = isIcloud ? (base + "/api/shortcut/file?url=" + encodeURIComponent(u)) : u;
+      const res = await fetch(fetchUrl);
+      if (!res.ok) throw new Error("Shortcut fetch HTTP " + res.status);
+      const blob = await res.blob();
+      const hdrName = (res.headers.get("X-Shortcut-Name") || "").trim();
+      const fileName = (hdrName ? hdrName.replace(/\.shortcut$/i, "") : "Shortcut") + ".shortcut";
+      file = new File([blob], fileName, { type: "application/octet-stream" });
+      _notesShortcutFileCache = { url: u, file };
+    }
+    if (window.AuraKit && typeof AuraKit.share === "function") {
+      await AuraKit.share({ files: [{ data: file, type: "application/octet-stream", name: file.name }] });
+      return true;
+    }
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], title: file.name });
+      return true;
+    }
+  } catch (err) {
+    console.warn("Signed .shortcut share failed, falling back to Safari:", err);
+  }
+  return false;
+};
+
 window.openShortcutInSafari = function openShortcutInSafari(rawUrl, forceSafari) {
   let u = (rawUrl || "").trim();
   if (!u) return false;
   if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(u)) u = "https://" + u;
+  const isShortcutCandidate = /icloud\.com\/shortcuts\/[a-f0-9]{16,64}/i.test(u) || /\.shortcut(\?|$)/i.test(u);
+  if (forceSafari === "share_file" && isShortcutCandidate) {
+    window.shareSignedNotesShortcutFile(u).then(ok => {
+      if (!ok) window.openShortcutInSafari(u, true);
+    });
+    return true;
+  }
   const useSafari = (typeof forceSafari === "boolean")
     ? forceSafari
     : !(CFG && CFG.linkOpenTarget === "aura");
@@ -3783,7 +3823,7 @@ window.openShortcutInSafari = function openShortcutInSafari(rawUrl, forceSafari)
   return false;
 };
 window.getLinkSafariPref = function getLinkSafariPref(key) {
-  if (CFG && CFG.linkSafari && typeof CFG.linkSafari[key] === "boolean") return CFG.linkSafari[key];
+  if (CFG && CFG.linkSafari && (typeof CFG.linkSafari[key] === "boolean" || CFG.linkSafari[key] === "share_file")) return CFG.linkSafari[key];
   return !(CFG && CFG.linkOpenTarget === "aura");
 };
 
