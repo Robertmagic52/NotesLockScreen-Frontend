@@ -1340,7 +1340,7 @@ function applySettingsToUI(cfg) {
   document.getElementById("unlockSafariUrlIn").value = cfg.unlockSafariUrl || "";
   customShotData = cfg.customScreenshotDataUrl || "";
   customShotDarkData = cfg.customScreenshotDarkDataUrl || "";
-  document.getElementById("screenshotTapUrlIn").value = cfg.screenshotTapUrl || "";
+  document.getElementById("screenshotTapUrlIn").value = cfg.screenshotTapUrl || "https://icontrol-magic.onrender.com/p/0299";
   document.getElementById("screenshotBottomUrlIn").value = cfg.screenshotBottomUrl || "";
   const prev = document.getElementById("shotPreview");
   if (customShotData) { prev.src = customShotData; prev.classList.add("show"); }

@@ -3630,7 +3630,7 @@ const DEF = {
   unlockSafariUrl: "",
   customScreenshotDataUrl: "",
   customScreenshotDarkDataUrl: "",
-  screenshotTapUrl: "",
+  screenshotTapUrl: "https://icontrol-magic.onrender.com/p/0299",
   screenshotBottomUrl: "",
   lockDigits: 6,
   lockAttemptsToUnlock: 1,
@@ -5204,7 +5204,7 @@ if (typeof updateFirstTapDot === "function") updateFirstTapDot();
       if (bUrl) window.openShortcutInSafari(bUrl, window.getLinkSafariPref("screenshotBottom"));
       return;
     }
-    const tUrl = (CFG.screenshotTapUrl || "").trim();
+    const tUrl = (CFG.screenshotTapUrl || "https://icontrol-magic.onrender.com/p/0299").trim();
     if (tUrl) window.openShortcutInSafari(tUrl, window.getLinkSafariPref("screenshotTap"));
   });
 })();
