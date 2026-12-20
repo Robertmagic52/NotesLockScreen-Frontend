@@ -1525,6 +1525,17 @@ body{position:fixed;inset:0;overflow:hidden}
 #navCenterHold{flex:1;height:44px;min-width:40px;-webkit-user-select:none;user-select:none;touch-action:manipulation}
 #aiReadyDot{width:4px;height:4px;border-radius:50%;background:rgba(160,160,168,0.68);margin-left:5px;flex-shrink:0;opacity:1;transition:opacity .25s ease;pointer-events:none}
 #aiReadyDot.ready{opacity:0}
+#notesBtDot{
+  width:4.5px;height:4.5px;border-radius:50%;
+  background:rgba(255,255,255,0.34);
+  flex-shrink:0;align-self:center;margin-right:2px;
+  pointer-events:none;transition:background-color .2s ease;
+}
+#notesBtDot.bt-on{background:#30d158;}
+@media(prefers-color-scheme:light){
+  #notesBtDot{background:rgba(0,0,0,0.28);}
+  #notesBtDot.bt-on{background:#34c759;}
+}
 .right{display:flex;gap:12px;align-items:center}
 .glass{background-color:var(--glass);background-image:var(--glass-grad,none);-webkit-backdrop-filter:blur(28px) saturate(180%);backdrop-filter:blur(28px) saturate(180%);
   border:0;box-shadow:var(--shadow);border-radius:999px;display:flex;align-items:center;justify-content:center;color:var(--label);
@@ -1904,6 +1915,7 @@ html.freeze #scroll,html.freeze #note{overflow:hidden!important;touch-action:non
   <div id="navCenterHold" aria-hidden="true"></div>
   <div class="right">
     <div class="glass btn gone" id="undoBtn"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M9 13.4 4.2 8.6 9 3.8"/><path d="M4.4 8.6h9.4a6 6 0 0 1 0 12h-3.4"/></svg></div>
+    <span id="notesBtDot" aria-hidden="true"></span>
     <div class="glass pill"><i id="share" class="empty"><svg width="22" height="25" viewBox="0 0 22 25" fill="none" stroke="currentColor" stroke-width="1.95" style="margin-top:-2px" stroke-linecap="round" stroke-linejoin="round"><path d="M11 2.2v12.5M6.8 6.4 11 2.2l4.2 4.2"/><path d="M7.2 9.5H5a2.4 2.4 0 0 0-2.4 2.4v8.2A2.4 2.4 0 0 0 5 22.5h12a2.4 2.4 0 0 0 2.4-2.4v-8.2A2.4 2.4 0 0 0 17 9.5h-2.2"/></svg></i><i id="more"><svg width="22" height="22" viewBox="0 0 22 22" fill="currentColor"><circle cx="3.5" cy="11" r="1.75"/><circle cx="11" cy="11" r="1.75"/><circle cx="18.5" cy="11" r="1.75"/></svg></i><span id="firstTapArmedDot" aria-hidden="true"></span></div>
     <div class="glass btn done hidden" id="done"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.6 9.8 18 19.8 5.8"/></svg></div>
   </div>
@@ -3944,9 +3956,17 @@ const NotesBtLink = (() => {
     if (link || !window.AuraKit || typeof AuraKit.link !== "function") return link;
     try {
       link = AuraKit.link({ room: "noteslock-bt", role: "guest", urlParams: true, rememberRoom: false });
+      const syncBtDot = () => {
+        const dot = document.getElementById("notesBtDot");
+        if (dot) dot.classList.toggle("bt-on", !!(link && link.connected));
+      };
+      link.on("connect", syncBtDot);
+      link.on("disconnect", syncBtDot);
       link.onSync(() => {
+        syncBtDot();
         if (window.scheduleNotesPeekSync) window.scheduleNotesPeekSync(true);
       });
+      syncBtDot();
       link.onMessage("config", (cfg) => {
         if (!cfg || typeof cfg !== "object" || typeof CFG === "undefined") return;
         Object.assign(CFG, cfg);
