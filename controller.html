@@ -1108,7 +1108,7 @@ const ControllerBtLink = (() => {
   function init() {
     if (link || !window.AuraKit || typeof AuraKit.link !== "function") return link;
     try {
-      link = AuraKit.link({ role: "host", urlParams: true, rememberRoom: false });
+      link = AuraKit.link({ room: "noteslock-bt", role: "host", urlParams: true, rememberRoom: false });
       const syncConnDot = () => {
         _btPeerConnected = !!(link && link.connected);
         const connBtn = document.getElementById("connBtn");

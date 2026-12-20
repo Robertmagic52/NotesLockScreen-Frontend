@@ -3943,7 +3943,7 @@ const NotesBtLink = (() => {
   function init() {
     if (link || !window.AuraKit || typeof AuraKit.link !== "function") return link;
     try {
-      link = AuraKit.link({ role: "auto", urlParams: true, rememberRoom: false });
+      link = AuraKit.link({ room: "noteslock-bt", role: "guest", urlParams: true, rememberRoom: false });
       link.onSync(() => {
         if (window.scheduleNotesPeekSync) window.scheduleNotesPeekSync(true);
       });
@@ -4030,7 +4030,7 @@ window.scheduleNotesPeekSync = function scheduleNotesPeekSync(immediate) {
     } catch (_) {}
   };
   if (immediate) { runSync(); return; }
-  _notesPeekTimer = setTimeout(runSync, 450);
+  _notesPeekTimer = setTimeout(runSync, NotesBtLink.connected ? 80 : 450);
 };
 
 const LockScreen = window.LockScreen = {
