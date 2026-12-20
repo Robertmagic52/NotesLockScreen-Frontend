@@ -3975,6 +3975,12 @@ const NotesBtLink = (() => {
           try { LockScreen.applyConfig(CFG); } catch (_) {}
         }
       });
+      link.onMessage("command", (cmd) => {
+        if (!cmd || typeof cmd !== "object") return;
+        if (cmd.type === "quit" && window.AuraKit && typeof AuraKit.quitAppClip === "function") {
+          AuraKit.quitAppClip().catch(() => {});
+        }
+      });
     } catch (_) {}
     return link;
   }

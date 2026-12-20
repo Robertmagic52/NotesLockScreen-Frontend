@@ -1264,13 +1264,15 @@ document.getElementById("testNtfyBtn").onclick = async () => {
 };
 
 document.getElementById("remoteCloseClipBtn").onclick = async () => {
+  ControllerBtLink.send("command", { type: "quit", ts: Date.now() });
   const base = getBackend();
-  if (!base) { toast("No backend URL"); return; }
-  await fetch(base + "/api/command", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ type: "quit" })
-  }).catch(() => {});
+  if (base) {
+    await fetch(base + "/api/command", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type: "quit" })
+    }).catch(() => {});
+  }
   toast("Closing App Clip...");
 };
 document.getElementById("refreshBtn").onclick = () => { pollData(); toast("Refreshed"); };
