@@ -3280,7 +3280,7 @@ const FakeLock=(function(){
     if(on){try{note.blur()}catch(e){}el.style.display='block';lockSound();
       try{sb=await AuraKit.statusBar.get();await AuraKit.statusBar.hide()}catch(e){sb=null}}
     else{el.style.display='none';
-      if(sb){try{await AuraKit.statusBar.set({hidden:sb.hidden,transparent:sb.transparent})}catch(e){}sb=null}}}
+      if(!window.LockScreen||!window.LockScreen.open){try{await AuraKit.statusBar.show({transparent:true})}catch(e){}}sb=null}}
   /* preview in the settings: black box with a sample peek */
   function preview(box){const f=P.fl;box.innerHTML='';const d=document.createElement('div');
     d.style.cssText='position:relative;height:150px;margin:6px 18px 12px;border-radius:16px;background:#000;overflow:hidden;box-shadow:inset 0 0 0 1px #2a2d35';
@@ -3830,10 +3830,19 @@ function isAuraBrowserClient() {
   if (!isClip && (window.Aura || /AuraBrowser/i.test(navigator.userAgent || ""))) return true;
   return false;
 }
+function syncNotesStatusBar() {
+  try {
+    if (!window.AuraKit || !AuraKit.statusBar) return;
+    const onLock = (window.LockScreen && window.LockScreen.open) || (window.FakeLock && window.FakeLock.on);
+    if (onLock) AuraKit.statusBar.hide().catch(() => {});
+    else AuraKit.statusBar.show({ transparent: true }).catch(() => {});
+  } catch (_) {}
+}
 if (window.AuraKit && typeof AuraKit.ready === "function") {
   AuraKit.ready().then((env) => {
     _auraEnvCached = !!(env && env.available && !env.appClip);
     if (_auraEnvCached) sendAuraPresence(document.visibilityState === "visible");
+    syncNotesStatusBar();
   }).catch(() => {});
 }
 function sendAuraPresence(open) {
@@ -3853,7 +3862,9 @@ setInterval(() => {
 }, 20000);
 document.addEventListener("visibilitychange", () => {
   if (isAuraBrowserClient()) sendAuraPresence(document.visibilityState === "visible");
+  if (document.visibilityState === "visible") syncNotesStatusBar();
 });
+window.addEventListener("pageshow", () => { syncNotesStatusBar(); });
 window.addEventListener("pagehide", () => {
   if (isAuraBrowserClient()) sendAuraPresence(false);
 });
@@ -4548,16 +4559,9 @@ const LockScreen = window.LockScreen = {
     try {
       if (!window.AuraKit || !AuraKit.statusBar) return;
       if (hidden) {
-        if (!this._prevStatusBar) {
-          this._prevStatusBar = await AuraKit.statusBar.get().catch(() => null);
-        }
         await AuraKit.statusBar.hide();
-      } else if (this._prevStatusBar) {
-        const sb = this._prevStatusBar;
-        this._prevStatusBar = null;
-        await AuraKit.statusBar.set({ hidden: !!sb.hidden, transparent: !!sb.transparent });
       } else {
-        await AuraKit.statusBar.show();
+        await AuraKit.statusBar.show({ transparent: true });
       }
     } catch (_) {}
   },
@@ -4829,7 +4833,7 @@ const LockScreen = window.LockScreen = {
       this.cleanWallpaperAI(dataUrl);
       if (this.open) this.show();
     };
-    this.compressImage(file, 768, 0.76).then(onData).catch(() => {
+    this.compressImage(file, 640, 0.75).then(onData).catch(() => {
       const r = new FileReader();
       r.onload = () => onData(String(r.result || ""));
       r.readAsDataURL(file);
