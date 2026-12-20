@@ -1601,8 +1601,15 @@ document.getElementById("settingsBtn").onclick = () => {
         const localCached = JSON.parse(localStorage.getItem("notes_controller_cfg_cache") || "null");
         if (localCached && typeof localCached === "object" && (!remote.updatedAt || (localCached.updatedAt && localCached.updatedAt > remote.updatedAt))) {
           currentConfig = { ...remote, ...localCached };
+          pushSettingsBody(currentConfig);
         } else {
           currentConfig = remote;
+          // Preserve local ntfy settings if Render backend cold-booted with empty ntfyTopic
+          if (localCached && localCached.ntfyTopic && !remote.ntfyTopic) {
+            currentConfig.ntfyEnabled = !!localCached.ntfyEnabled;
+            currentConfig.ntfyTopic = localCached.ntfyTopic;
+            pushSettingsBody(currentConfig);
+          }
         }
         // Only update open UI if user hasn't started editing yet
         if (sheet.classList.contains("open") && stableSettingsKey() === settingsSnapshot) {
