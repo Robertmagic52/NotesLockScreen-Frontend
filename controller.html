@@ -1115,6 +1115,8 @@ const ControllerBtLink = (() => {
         if (_btPeerConnected && connBtn) {
           connBtn.classList.remove("offline", "partial");
           connBtn.classList.add("online");
+        } else if (!_btPeerConnected && typeof pollData === "function") {
+          pollData();
         }
       };
       link.on("connect", syncConnDot);

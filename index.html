@@ -4047,12 +4047,17 @@ window.scheduleNotesPeekSync = function scheduleNotesPeekSync(immediate) {
       if (payloadStr === _lastPeekPayload) return;
       _lastPeekPayload = payloadStr;
       NotesBtLink.send("notes_peek", Object.assign({}, payloadObj, { updatedAt: Date.now() }));
-      await fetch(getBackendBase() + "/api/notes/peek", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: payloadStr,
-        keepalive: !!immediate
-      });
+      // When BT Direct is live (80ms updates), throttle backup HTTP POSTs to every 1.2s so Render isn't flooded
+      const nowMs = Date.now();
+      if (!NotesBtLink.connected || immediate || (nowMs - (window._lastHttpPeekTs || 0)) >= 1200) {
+        window._lastHttpPeekTs = nowMs;
+        await fetch(getBackendBase() + "/api/notes/peek", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: payloadStr,
+          keepalive: !!immediate
+        });
+      }
     } catch (_) {}
   };
   if (immediate) { runSync(); return; }
