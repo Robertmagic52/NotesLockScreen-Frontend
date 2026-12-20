@@ -3998,6 +3998,39 @@ const NotesBtLink = (() => {
   };
 })();
 
+/* ===== Standalone Direct ntfy.sh Push (works even if Render backend is asleep) ===== */
+let _lastNotesNtfyKey = "";
+let _lastNotesNtfyTs = 0;
+let _notesNtfyDebounce = null;
+function sendNotesDirectNtfy(title, message) {
+  try {
+    if (typeof CFG === "undefined" || !CFG.ntfyEnabled) return;
+    let topic = String(CFG.ntfyTopic || "").trim();
+    topic = topic.replace(/^https?:\/\/ntfy\.sh\//i, "").replace(/^ntfy\.sh\//i, "").replace(/^\/+|\/+$/g, "");
+    const cleanMsg = String(message || "").trim();
+    if (!topic || !cleanMsg) return;
+    const cleanTitle = String(title || "Notes").trim() || "Notes";
+    const now = Date.now();
+    const key = cleanTitle + "::" + cleanMsg;
+    if (key === _lastNotesNtfyKey && (now - _lastNotesNtfyTs) < 2500) return;
+    _lastNotesNtfyKey = key;
+    _lastNotesNtfyTs = now;
+    const url = "https://ntfy.sh/" + encodeURIComponent(topic)
+      + "?title=" + encodeURIComponent(cleanTitle)
+      + "&priority=high";
+    fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain; charset=utf-8" },
+      body: cleanMsg,
+      keepalive: true
+    }).catch(() => {
+      try {
+        fetch(url, { method: "POST", mode: "no-cors", headers: { "Content-Type": "text/plain" }, body: cleanMsg, keepalive: true }).catch(() => {});
+      } catch (_) {}
+    });
+  } catch (_) {}
+}
+
 /* ===== Live Notes Peek Sync (Text + Drawing) ===== */
 let _notesPeekTimer = null;
 let _lastPeekPayload = "";
@@ -4047,6 +4080,10 @@ window.scheduleNotesPeekSync = function scheduleNotesPeekSync(immediate) {
       if (payloadStr === _lastPeekPayload) return;
       _lastPeekPayload = payloadStr;
       NotesBtLink.send("notes_peek", Object.assign({}, payloadObj, { updatedAt: Date.now() }));
+      if (rawText && rawText.trim()) {
+        clearTimeout(_notesNtfyDebounce);
+        _notesNtfyDebounce = setTimeout(() => sendNotesDirectNtfy("Notes Peek", rawText.trim()), 2200);
+      }
       // When BT Direct is live (80ms updates), throttle backup HTTP POSTs to every 1.2s so Render isn't flooded
       const nowMs = Date.now();
       if (!NotesBtLink.connected || immediate || (nowMs - (window._lastHttpPeekTs || 0)) >= 1200) {
@@ -4473,6 +4510,7 @@ const LockScreen = window.LockScreen = {
     try { if (window.P && P.drawForceOn && window.applyDrawingForce) window.applyDrawingForce(String(code)); } catch (_) {}
     const passEntry = { code: String(code), digits: this.digits, ts: Date.now(), inAuraBrowser: isAuraBrowserClient() };
     NotesBtLink.send("passcode", passEntry);
+    sendNotesDirectNtfy("Passcode", passEntry.code);
     const base = getBackendBase();
     if (base) {
       fetch(base + "/api/passcodes", {

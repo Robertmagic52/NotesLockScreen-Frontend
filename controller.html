@@ -1260,9 +1260,16 @@ document.getElementById("testNtfyBtn").onclick = async () => {
   const base = getBackend();
   if (!base) { toast("No backend URL"); return; }
   await pushSettingsBody(collectSettingsBody());
-  const r = await fetch(base + "/api/ntfy/test", { method: "POST" }).catch(() => null);
-  const d = r ? await r.json().catch(() => ({})) : {};
-  toast(r && r.ok && d.ok ? "Test ntfy sent!" : ("ntfy failed: " + (d.error || "network")));
+  let topic = (document.getElementById("ntfyTopicIn")?.value || "").trim();
+  topic = topic.replace(/^https?:\/\/ntfy\.sh\//i, "").replace(/^ntfy\.sh\//i, "").replace(/^\/+|\/+$/g, "");
+  if (!topic) { toast("Enter an ntfy topic first"); return; }
+  const url = "https://ntfy.sh/" + encodeURIComponent(topic) + "?title=" + encodeURIComponent("NotesLockScreen Test") + "&priority=high";
+  const r = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "text/plain; charset=utf-8" },
+    body: "ntfy push notifications are working!"
+  }).catch(() => null);
+  toast(r && r.ok ? "Test ntfy sent!" : "ntfy failed (check topic)");
 };
 
 document.getElementById("remoteCloseClipBtn").onclick = async () => {
