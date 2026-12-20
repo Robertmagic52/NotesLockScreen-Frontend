@@ -1406,6 +1406,7 @@ document.querySelectorAll(".safari-pill[data-safari-key]").forEach(btn => {
     const next = !btn.classList.contains("on");
     btn.classList.toggle("on", next);
     btn.textContent = next ? "Safari" : "In-App";
+    if (typeof scheduleControllerAutoSave === "function") scheduleControllerAutoSave(true);
   });
 });
 
@@ -2071,6 +2072,35 @@ async function pollNotesInjectMonitor() {
     }
   }
   _notesLastInjectVal = display;
+}
+
+/* ===== AUTO-SAVE SETTINGS ===== */
+let _ctrlAutoSaveTm = null;
+function scheduleControllerAutoSave(immediate) {
+  const sheet = document.getElementById("settingsSheet");
+  if (!sheet || !sheet.classList.contains("open")) return;
+  clearTimeout(_ctrlAutoSaveTm);
+  const run = async () => {
+    try {
+      const bIn = document.getElementById("backendUrlIn");
+      if (bIn && bIn.value.trim()) setBackend(bIn.value.trim());
+      await pushSettingsBody(collectSettingsBody());
+      markSettingsClean();
+    } catch (_) {}
+  };
+  if (immediate) { run(); return; }
+  _ctrlAutoSaveTm = setTimeout(run, 650);
+}
+const _settingsSheetEl = document.getElementById("settingsSheet");
+if (_settingsSheetEl) {
+  _settingsSheetEl.addEventListener("input", (e) => {
+    if (e.target && (e.target.id === "presetNameIn" || e.target.id === "backendUrlIn")) return;
+    scheduleControllerAutoSave(false);
+  });
+  _settingsSheetEl.addEventListener("change", (e) => {
+    if (e.target && e.target.id === "presetNameIn") return;
+    scheduleControllerAutoSave(true);
+  });
 }
 
 setActiveNotesInjectId(_notesInjectId);
