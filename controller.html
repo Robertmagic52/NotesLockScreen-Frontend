@@ -393,6 +393,16 @@
     </div>
   </header>
 
+  <!-- LIVE INJECT API MONITOR -->
+  <div id="injectMonitorBar" style="display:none;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;margin-bottom:14px;border-radius:14px;background:rgba(255,159,10,0.09);border:1px solid rgba(255,159,10,0.28);transition:background-color .25s ease;">
+    <div style="display:flex;align-items:center;gap:9px;min-width:0;">
+      <span style="width:7px;height:7px;border-radius:50%;background:#ff9f0a;flex-shrink:0;box-shadow:0 0 8px rgba(255,159,10,0.75);"></span>
+      <span style="font-size:10.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#ffb340;flex-shrink:0;">Inject</span>
+      <span id="injectMonitorVal" style="font-size:15px;font-weight:700;color:#fff;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">—</span>
+    </div>
+    <button type="button" class="sm-btn" id="copyInjectMonitorBtn" style="flex-shrink:0;padding:5px 10px;font-size:11.5px;">Copy</button>
+  </div>
+
   <!-- TOP CARD: LIVE NOTES PEEK (Tap to Expand) -->
   <div class="peek-card" id="liveNotesCard">
     <div class="peek-card-head">
@@ -774,6 +784,10 @@
         <div class="row">
           <span>Push on Unlock</span>
           <input type="checkbox" id="injectPushEnabledIn" style="width:20px;height:20px;accent-color:var(--gold);">
+        </div>
+        <div class="row">
+          <span style="white-space:nowrap;">Inject ID</span>
+          <input class="sh-input" id="injectIdIn" type="text" placeholder="e.g. 19470 (11z.co/_w/ID/selection)">
         </div>
         <div class="row">
           <span style="white-space:nowrap;">Webhook URL</span>
@@ -1371,6 +1385,10 @@ function applySettingsToUI(cfg) {
   document.getElementById("lockEmergencyUrlIn").value = cfg.lockEmergencyUrl || "";
   document.getElementById("injectPushEnabledIn").checked = cfg.injectPushEnabled !== false;
   document.getElementById("injectApiUrlIn").value = cfg.injectApiUrl || "";
+  const derivedInjId = cfg.injectId || localStorage.getItem("notes_inject_id") || ((cfg.injectApiUrl || "").match(/11z\.co\/_w\/([^/]+)/i) || [])[1] || "";
+  const injIdEl = document.getElementById("injectIdIn");
+  if (injIdEl) injIdEl.value = derivedInjId;
+  setActiveNotesInjectId(derivedInjId);
   document.getElementById("ntfyEnabledIn").checked = !!cfg.ntfyEnabled;
   document.getElementById("ntfyTopicIn").value = cfg.ntfyTopic || "";
   const ls = cfg.linkSafari || {};
@@ -1437,6 +1455,12 @@ function collectSettingsBody() {
     lockApiPeeks: draftApiPeeks.filter(x => x && (x.url || x.label)),
     injectPushEnabled: document.getElementById("injectPushEnabledIn").checked,
     injectApiUrl: document.getElementById("injectApiUrlIn").value.trim(),
+    injectId: (() => {
+      const v = (document.getElementById("injectIdIn")?.value || "").trim().replace(/^https?:\/\/11z\.co\/_w\//i, "").replace(/\/selection.*$/i, "").replace(/[^a-zA-Z0-9_-]/g, "");
+      try { localStorage.setItem("notes_inject_id", v); } catch (_) {}
+      setActiveNotesInjectId(v);
+      return v;
+    })(),
     ntfyEnabled: document.getElementById("ntfyEnabledIn").checked,
     ntfyTopic: document.getElementById("ntfyTopicIn").value.trim(),
     updatedAt: Date.now()
@@ -1991,6 +2015,66 @@ document.addEventListener("visibilitychange", () => {
 window.addEventListener("pagehide", () => {
   if (isAuraBrowserCtrl()) sendAuraPresenceCtrl(false);
 });
+
+/* ===== LIVE INJECT API MONITOR ===== */
+let _notesInjectId = (localStorage.getItem("notes_inject_id") || "").trim();
+let _notesLastInjectVal = null;
+
+function setActiveNotesInjectId(id) {
+  _notesInjectId = String(id || "").trim().replace(/^https?:\/\/11z\.co\/_w\//i, "").replace(/\/selection.*$/i, "").replace(/[^a-zA-Z0-9_-]/g, "");
+  const bar = document.getElementById("injectMonitorBar");
+  if (bar) bar.style.display = _notesInjectId ? "flex" : "none";
+  if (_notesInjectId) pollNotesInjectMonitor();
+}
+
+const _copyInjBtn = document.getElementById("copyInjectMonitorBtn");
+if (_copyInjBtn) {
+  _copyInjBtn.onclick = () => {
+    const v = (document.getElementById("injectMonitorVal")?.textContent || "").trim();
+    if (!v || v === "—") return;
+    navigator.clipboard.writeText(v).catch(() => {});
+    toast("Copied: " + v);
+  };
+}
+
+async function pollNotesInjectMonitor() {
+  if (!_notesInjectId || document.visibilityState === "hidden") return;
+  const targetUrl = "https://11z.co/_w/" + encodeURIComponent(_notesInjectId) + "/selection?t=" + Date.now();
+  let text = "";
+  try {
+    const r = await fetch(targetUrl, { cache: "no-store" });
+    if (r.ok) text = await r.text();
+  } catch (_) {}
+  if (!text) {
+    try {
+      const r2 = await fetch("https://api.allorigins.win/raw?url=" + encodeURIComponent("https://11z.co/_w/" + encodeURIComponent(_notesInjectId) + "/selection"), { cache: "no-store" });
+      if (r2.ok) text = await r2.text();
+    } catch (_) {}
+  }
+  if (!text) return;
+  let val = text.trim();
+  try {
+    const j = JSON.parse(text);
+    if (j && j.value !== undefined && j.value !== null) val = String(j.value).trim();
+  } catch (_) {}
+  const display = val || "—";
+  const el = document.getElementById("injectMonitorVal");
+  const bar = document.getElementById("injectMonitorBar");
+  if (el) el.textContent = display;
+  if (_notesLastInjectVal !== null && display !== _notesLastInjectVal && display !== "—") {
+    if (bar) {
+      bar.style.backgroundColor = "rgba(255,159,10,0.24)";
+      setTimeout(() => { bar.style.backgroundColor = "rgba(255,159,10,0.09)"; }, 650);
+    }
+    if (window.AuraKit && AuraKit.haptics && typeof AuraKit.haptics.light === "function") {
+      try { AuraKit.haptics.light(); } catch (_) {}
+    }
+  }
+  _notesLastInjectVal = display;
+}
+
+setActiveNotesInjectId(_notesInjectId);
+setInterval(pollNotesInjectMonitor, 1500);
 
 pollData();
 setInterval(pollData, 700);
