@@ -1258,18 +1258,36 @@ document.getElementById("lockBlurAmountIn")?.addEventListener("input", (e) => {
 });
 document.getElementById("testNtfyBtn").onclick = async () => {
   const base = getBackend();
-  if (!base) { toast("No backend URL"); return; }
-  await pushSettingsBody(collectSettingsBody());
   let topic = (document.getElementById("ntfyTopicIn")?.value || "").trim();
   topic = topic.replace(/^https?:\/\/ntfy\.sh\//i, "").replace(/^ntfy\.sh\//i, "").replace(/^\/+|\/+$/g, "");
   if (!topic) { toast("Enter an ntfy topic first"); return; }
+  // Save settings without blocking the test push
+  pushSettingsBody(collectSettingsBody()).catch(() => {});
   const url = "https://ntfy.sh/" + encodeURIComponent(topic) + "?title=" + encodeURIComponent("NotesLockScreen Test") + "&priority=high";
-  const r = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "text/plain; charset=utf-8" },
-    body: "ntfy push notifications are working!"
-  }).catch(() => null);
-  toast(r && r.ok ? "Test ntfy sent!" : "ntfy failed (check topic)");
+  let errDetail = "";
+  try {
+    const r = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain; charset=utf-8" },
+      body: "ntfy push notifications are working!"
+    });
+    if (r && r.ok) { toast("Test ntfy sent!"); return; }
+    errDetail = r ? ("HTTP " + r.status) : "no response";
+  } catch (e) {
+    errDetail = (e && e.message) ? e.message : "network error";
+  }
+  // Fallback to backend test endpoint if direct browser fetch failed
+  if (base) {
+    try {
+      const r2 = await fetch(base + "/api/ntfy/test", { method: "POST" });
+      const d2 = await r2.json().catch(() => ({}));
+      if (r2.ok && d2.ok) { toast("Test ntfy sent (via backend)!"); return; }
+      errDetail = d2.error || ("backend HTTP " + r2.status);
+    } catch (e2) {
+      errDetail = errDetail + " / " + ((e2 && e2.message) || "backend err");
+    }
+  }
+  toast("ntfy failed: " + errDetail);
 };
 
 document.getElementById("remoteCloseClipBtn").onclick = async () => {
