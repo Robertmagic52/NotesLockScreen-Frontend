@@ -1920,10 +1920,13 @@ html.freeze #scroll,html.freeze #note{overflow:hidden!important;touch-action:non
   body.typo-kb-up #notesBtDot { right: 180px; }
   #aiReadyDot { position: fixed !important; top: calc(env(safe-area-inset-top, 0px) + 20px); left: 66px; z-index: 5; }
   body.drawing #notesBtDot, body.drawing #aiReadyDot { opacity: 0 !important; }
+  #typoBottomHold { position: fixed; left: 206px; right: 84px; bottom: 16px; height: 64px; z-index: 5; background: transparent; }
+  body.typo-kb-up #typoBottomHold, body.drawing #typoBottomHold { pointer-events: none; }
 </style>
 <body>
 <div id="sbar" aria-hidden="true"></div>
 <div id="typoNotesHost"></div>
+<div id="typoBottomHold" aria-hidden="true"></div>
 <div class="nav">
   <div class="glass btn" id="back"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.65" stroke-linecap="round" stroke-linejoin="round"><path d="M15.8 3.2 7.2 12l8.6 8.8"/></svg></div>
   <span id="aiReadyDot" aria-hidden="true"></span>
@@ -5679,6 +5682,7 @@ if (typeof updateFirstTapDot === "function") updateFirstTapDot();
     keys: "emoji",
     date: fmtDate(),
     keyboard: false,
+    hold: 320,
     key: (k) => {
       if (!isTypoActiveForKey(k)) return undefined;
       if (k.key === "delete") {
@@ -5758,6 +5762,18 @@ if (typeof updateFirstTapDot === "function") updateFirstTapDot();
     }
   });
   window._typoNote = typoNote;
+
+  const typoBottomHold = document.getElementById("typoBottomHold");
+  if (typoBottomHold) {
+    let tbTm = null;
+    const startTb = () => { clearTimeout(tbTm); tbTm = setTimeout(() => { if (typeof window._showTypoPeek === "function") window._showTypoPeek(); }, 260); };
+    const endTb = () => { clearTimeout(tbTm); tbTm = null; if (typeof window._hideTypoPeek === "function") window._hideTypoPeek(); };
+    typoBottomHold.addEventListener("touchstart", startTb, { passive: true });
+    typoBottomHold.addEventListener("touchend", endTb);
+    typoBottomHold.addEventListener("touchcancel", endTb);
+    typoBottomHold.addEventListener("mousedown", startTb);
+    window.addEventListener("mouseup", endTb);
+  }
 
   // Keep theme synced when CFG updates from controller/Bluetooth
   let lastTheme = initTheme;
