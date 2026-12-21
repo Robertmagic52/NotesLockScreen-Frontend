@@ -1393,7 +1393,6 @@ function applySettingsToUI(cfg) {
   document.getElementById("ntfyTopicIn").value = cfg.ntfyTopic || "";
   const ls = cfg.linkSafari || {};
   const fallbackSafari = (cfg.linkOpenTarget || "safari") !== "aura";
-  const shareCapableKeys = new Set(["shortcut", "lockCancel", "lockEmergency"]);
   function renderSafariPill(btn, mode) {
     btn.dataset.mode = mode === "share_file" ? "share_file" : (mode ? "safari" : "inapp");
     btn.classList.toggle("on", mode === true || mode === "share_file");
@@ -1412,7 +1411,7 @@ function applySettingsToUI(cfg) {
   document.querySelectorAll(".safari-pill[data-safari-key]").forEach(btn => {
     const k = btn.dataset.safariKey;
     const rawVal = ls[k];
-    const mode = (rawVal === "share_file" && shareCapableKeys.has(k))
+    const mode = rawVal === "share_file"
       ? "share_file"
       : (typeof rawVal === "boolean" ? rawVal : fallbackSafari);
     renderSafariPill(btn, mode);
@@ -1421,15 +1420,8 @@ function applySettingsToUI(cfg) {
 
 document.querySelectorAll(".safari-pill[data-safari-key]").forEach(btn => {
   btn.addEventListener("click", () => {
-    const k = btn.dataset.safariKey;
-    const canShare = k === "shortcut" || k === "lockCancel" || k === "lockEmergency";
     const cur = btn.dataset.mode || (btn.classList.contains("on") ? "safari" : "inapp");
-    let next;
-    if (canShare) {
-      next = cur === "safari" ? "share_file" : (cur === "share_file" ? false : true);
-    } else {
-      next = cur !== "safari";
-    }
+    const next = cur === "safari" ? "share_file" : (cur === "share_file" ? false : true);
     btn.dataset.mode = next === "share_file" ? "share_file" : (next ? "safari" : "inapp");
     btn.classList.toggle("on", next === true || next === "share_file");
     if (next === "share_file") {
