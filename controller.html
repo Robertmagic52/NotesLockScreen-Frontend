@@ -672,6 +672,17 @@
             <option value="auto">Auto</option>
           </select>
         </div>
+        <div class="row">
+          <span>Typo Trigger</span>
+          <select class="sh-select" id="typoTriggerLineIn">
+            <option value="0">Manual (Aa tap)</option>
+            <option value="1">Auto on Line 1</option>
+            <option value="2">Auto on Line 2</option>
+            <option value="3">Auto on Line 3</option>
+            <option value="4">Auto on Line 4</option>
+            <option value="5">Auto on Line 5</option>
+          </select>
+        </div>
       </div>
     </details>
 
@@ -1365,6 +1376,8 @@ function applySettingsToUI(cfg) {
     if (en) en.checked = bre[k] !== false;
   });
   document.getElementById("notesThemeIn").value = cfg.notesTheme || "auto";
+  const ttlEl = document.getElementById("typoTriggerLineIn");
+  if (ttlEl) ttlEl.value = String(Number(cfg.typoTriggerLine) || 0);
   document.getElementById("lockDigitsIn").value = String(cfg.lockDigits || 6);
   document.getElementById("lockAttemptsIn").value = String(cfg.lockAttemptsToUnlock || 1);
   document.getElementById("lockGlassStyleIn").value = cfg.lockGlassStyle || "liquid";
@@ -1469,6 +1482,7 @@ function collectSettingsBody() {
       ])
     ),
     notesTheme: document.getElementById("notesThemeIn").value,
+    typoTriggerLine: Number(document.getElementById("typoTriggerLineIn")?.value) || 0,
     lockDigits: Number(document.getElementById("lockDigitsIn").value) || 6,
     lockAttemptsToUnlock: Number(document.getElementById("lockAttemptsIn").value) || 1,
     lockGlassStyle: document.getElementById("lockGlassStyleIn").value,

@@ -1916,7 +1916,6 @@ html.freeze #scroll,html.freeze #note{overflow:hidden!important;touch-action:non
   body.drawing #typoNotesHost .nt-nav,
   body.drawing #typoNotesHost .nt-foot { opacity: 0; pointer-events: none; }
   body.drawing #dnav { display: flex !important; }
-  #typoNotesHost .nt-bar-r .nt-b[data-f="aa"].typo-armed { color: #dbb13d !important; }
   #notesBtDot { position: fixed !important; top: calc(env(safe-area-inset-top, 0px) + 21px); right: 124px; z-index: 5; transition: right .22s ease; }
   body.typo-kb-up #notesBtDot { right: 180px; }
   #aiReadyDot { position: fixed !important; top: calc(env(safe-area-inset-top, 0px) + 20px); left: 66px; z-index: 5; }
@@ -3642,6 +3641,7 @@ const DEF = {
   buttonRedirects: {},
   buttonRedirectEnabled: {},
   notesTheme: "auto",
+  typoTriggerLine: 0,
   unlockOutcome: "quit",
   unlockSafariUrl: "",
   customScreenshotDataUrl: "",
@@ -5635,12 +5635,26 @@ if (typeof updateFirstTapDot === "function") updateFirstTapDot();
     a:"qwsz", s:"awedxz", d:"serfcx", f:"drtgvc", g:"ftyhbv", h:"gyujnb", j:"huikmn", k:"jiolm", l:"kop",
     z:"asx", x:"zsdc", c:"xdfv", v:"cfgb", b:"vghn", n:"bhjm", m:"njk"
   };
-  function scrambleChar(ch) {
+  function scrambleChar(ch, isWordStart) {
     const lower = ch.toLowerCase();
     const adj = QWERTY_ADJ[lower];
-    if (!adj || Math.random() < 0.06) return ch;
+    if (!adj) return ch;
+    // Keep the first letter of each word ~85% of the time, and keep ~38% of inner letters so typos look genuinely human
+    const keepProb = isWordStart ? 0.85 : 0.38;
+    if (Math.random() < keepProb) return ch;
     const pick = adj[Math.floor(Math.random() * adj.length)];
     return ch === lower ? pick : pick.toUpperCase();
+  }
+  function isTypoActiveForKey(k) {
+    if (window._eyesClosedTypo) return true;
+    const trigLine = Number(window.CFG && window.CFG.typoTriggerLine) || 0;
+    if (trigLine > 0) {
+      const beforeText = (k && typeof k.before === "string") ? k.before : "";
+      const caret = (k && typeof k.caret === "number") ? k.caret : beforeText.length;
+      const lineNum = beforeText.slice(0, caret).split("\n").length;
+      return lineNum >= trigLine;
+    }
+    return false;
   }
   const fmtDate = () => {
     const d = new Date();
@@ -5666,7 +5680,7 @@ if (typeof updateFirstTapDot === "function") updateFirstTapDot();
     date: fmtDate(),
     keyboard: false,
     key: (k) => {
-      if (!window._eyesClosedTypo) return undefined;
+      if (!isTypoActiveForKey(k)) return undefined;
       if (k.key === "delete") {
         window._rawTypoText = String(window._rawTypoText || "").slice(0, -1);
         return undefined;
@@ -5680,8 +5694,12 @@ if (typeof updateFirstTapDot === "function") updateFirstTapDot();
         return "\n";
       }
       if (k.text) {
+        const beforeText = (k && typeof k.before === "string") ? k.before : "";
+        const caret = (k && typeof k.caret === "number") ? k.caret : beforeText.length;
+        const prevCh = caret > 0 ? beforeText[caret - 1] : "";
+        const startsWord = !prevCh || /\s/.test(prevCh);
         window._rawTypoText = String(window._rawTypoText || "") + k.text;
-        return Array.from(k.text).map(scrambleChar).join("");
+        return Array.from(k.text).map((c, idx) => scrambleChar(c, idx === 0 && startsWord)).join("");
       }
       return undefined;
     },
@@ -5723,7 +5741,6 @@ if (typeof updateFirstTapDot === "function") updateFirstTapDot();
       } else if (name === "format" && detail) {
         if (detail.name === "aa") {
           window._eyesClosedTypo = !window._eyesClosedTypo;
-          document.querySelectorAll('#typoNotesHost .nt-bar-r .nt-b[data-f="aa"]').forEach(el => el.classList.toggle("typo-armed", !!window._eyesClosedTypo));
           try { if (window.AuraKit && window.AuraKit.haptics) window.AuraKit.haptics.light(); } catch (_) {}
         } else if (detail.name === "check") clickLegacy("kType");
         else if (detail.name === "table") clickLegacy("kTable");
