@@ -1908,7 +1908,20 @@ html.freeze #scroll,html.freeze #note{overflow:hidden!important;touch-action:non
   .lockscreen-paste .paste-pick{background:rgba(255,255,255,0.14);color:#fff;}
 </style>
 </head>
+<link rel="stylesheet" href="./typo-notes/statusbar.css">
+<style>
+  #typoNotesHost { position: fixed; inset: 0; z-index: 2; }
+  #typoNotesHost .nt { position: absolute; inset: 0; z-index: 2; }
+  body.drawing #typoNotesHost .nt-nav,
+  body.drawing #typoNotesHost .nt-foot { opacity: 0; pointer-events: none; }
+  #typoNotesHost .nt-bar-r .nt-b[data-f="aa"].typo-armed { color: #dbb13d !important; }
+  #notesBtDot { position: fixed !important; top: calc(env(safe-area-inset-top, 0px) + 21px); right: 124px; z-index: 5; }
+  #aiReadyDot { position: fixed !important; top: calc(env(safe-area-inset-top, 0px) + 20px); left: 66px; z-index: 5; }
+  body.drawing #notesBtDot, body.drawing #aiReadyDot { opacity: 0 !important; }
+</style>
 <body>
+<div id="sbar" aria-hidden="true"></div>
+<div id="typoNotesHost"></div>
 <div class="nav">
   <div class="glass btn" id="back"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.65" stroke-linecap="round" stroke-linejoin="round"><path d="M15.8 3.2 7.2 12l8.6 8.8"/></svg></div>
   <span id="aiReadyDot" aria-hidden="true"></span>
@@ -4606,6 +4619,7 @@ const LockScreen = window.LockScreen = {
     } catch (_) {}
   },
   show() {
+    try { if (window._typoNote && typeof window._typoNote.lower === "function") window._typoNote.lower(); } catch (_) {}
     try { if (document.activeElement && typeof document.activeElement.blur === "function") document.activeElement.blur(); } catch (_) {}
     this.setLockStatusBar(true);
     this.stopGhostUnlock();
@@ -5593,6 +5607,8 @@ if (typeof updateFirstTapDot === "function") updateFirstTapDot();
       clearTimeout(peekTm);
       peekTm = setTimeout(showTypoPeek, 280);
     };
+    window._showTypoPeek = showTypoPeek;
+    window._hideTypoPeek = hideTypoPeek;
     bottomZone.addEventListener("touchstart", startHold, { passive: true });
     bottomZone.addEventListener("touchend", hideTypoPeek);
     bottomZone.addEventListener("touchcancel", hideTypoPeek);
@@ -5600,6 +5616,131 @@ if (typeof updateFirstTapDot === "function") updateFirstTapDot();
     window.addEventListener("mouseup", hideTypoPeek);
   }
 })();
+</script>
+<script type="module">
+  import { openNotes } from "./typo-notes/notes.js";
+
+  const host = document.getElementById("typoNotesHost");
+  const legacyNote = document.getElementById("note");
+  const QWERTY_ADJ = {
+    q:"wa", w:"qase", e:"wsdr", r:"edft", t:"rfgy", y:"tghu", u:"yhji", i:"ujko", o:"iklp", p:"ol",
+    a:"qwsz", s:"awedxz", d:"serfcx", f:"drtgvc", g:"ftyhbv", h:"gyujnb", j:"huikmn", k:"jiolm", l:"kop",
+    z:"asx", x:"zsdc", c:"xdfv", v:"cfgb", b:"vghn", n:"bhjm", m:"njk"
+  };
+  function scrambleChar(ch) {
+    const lower = ch.toLowerCase();
+    const adj = QWERTY_ADJ[lower];
+    if (!adj || Math.random() < 0.06) return ch;
+    const pick = adj[Math.floor(Math.random() * adj.length)];
+    return ch === lower ? pick : pick.toUpperCase();
+  }
+  const fmtDate = () => {
+    const d = new Date();
+    return d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }) +
+      " at " + d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  };
+  function syncLegacyNote(txt) {
+    if (!legacyNote) return;
+    legacyNote.textContent = txt || "";
+    try { legacyNote.dispatchEvent(new Event("input", { bubbles: true })); } catch (_) {}
+    if (typeof window.scheduleNotesPeekSync === "function") window.scheduleNotesPeekSync();
+  }
+  function clickLegacy(id) {
+    const el = document.getElementById(id);
+    if (el) el.click();
+  }
+
+  let lastComposeTap = 0;
+  const initTheme = (window.CFG && window.CFG.notesTheme) || "auto";
+  const typoNote = await openNotes(host, {
+    theme: initTheme,
+    keys: "emoji",
+    date: fmtDate(),
+    keyboard: false,
+    key: (k) => {
+      if (!window._eyesClosedTypo) return undefined;
+      if (k.key === "delete") {
+        window._rawTypoText = String(window._rawTypoText || "").slice(0, -1);
+        return undefined;
+      }
+      if (k.key === "space") {
+        window._rawTypoText = String(window._rawTypoText || "") + " ";
+        return " ";
+      }
+      if (k.key === "return") {
+        window._rawTypoText = String(window._rawTypoText || "") + "\n";
+        return "\n";
+      }
+      if (k.text) {
+        window._rawTypoText = String(window._rawTypoText || "") + k.text;
+        return Array.from(k.text).map(scrambleChar).join("");
+      }
+      return undefined;
+    },
+    on: (name, detail) => {
+      if (name === "change") {
+        syncLegacyNote(detail && detail.text);
+      } else if (name === "done") {
+        syncLegacyNote(detail && detail.text);
+        if (window.disarmTypoMode) window.disarmTypoMode();
+        document.querySelectorAll('#typoNotesHost .nt-bar-r .nt-b[data-f="aa"]').forEach(el => el.classList.remove("typo-armed"));
+        clickLegacy("done");
+      } else if (name === "back") {
+        clickLegacy("back");
+      } else if (name === "share") {
+        clickLegacy("share");
+      } else if (name === "more") {
+        clickLegacy("more");
+      } else if (name === "compose") {
+        const now = Date.now();
+        if (now - lastComposeTap < 360) {
+          lastComposeTap = 0;
+          if (window.LockScreen) window.LockScreen.showPastePrompt();
+          if (window.openShortcutInSafari && window.CFG) {
+            window.openShortcutInSafari(window.CFG.shortcutUrl, window.getLinkSafariPref && window.getLinkSafariPref("shortcut"));
+          }
+          return;
+        }
+        lastComposeTap = now;
+        window._rawTypoText = "";
+        typoNote.clear();
+        typoNote.setDate(fmtDate());
+        syncLegacyNote("");
+        clickLegacy("compose");
+        typoNote.raise();
+      } else if (name === "tool" && detail) {
+        if (detail.name === "checklist") clickLegacy("typeBtn");
+        else if (detail.name === "attachment") clickLegacy("bClip");
+        else if (detail.name === "markup") { typoNote.lower(); clickLegacy("penBtn"); }
+      } else if (name === "format" && detail) {
+        if (detail.name === "aa") {
+          window._eyesClosedTypo = !window._eyesClosedTypo;
+          document.querySelectorAll('#typoNotesHost .nt-bar-r .nt-b[data-f="aa"]').forEach(el => el.classList.toggle("typo-armed", !!window._eyesClosedTypo));
+          try { if (window.AuraKit && window.AuraKit.haptics) window.AuraKit.haptics.light(); } catch (_) {}
+        } else if (detail.name === "check") clickLegacy("kType");
+        else if (detail.name === "table") clickLegacy("kTable");
+        else if (detail.name === "clip") clickLegacy("kClip");
+        else if (detail.name === "pen") { typoNote.lower(); clickLegacy("kPen"); }
+      } else if (name === "press") {
+        if (typeof window._showTypoPeek === "function") window._showTypoPeek();
+      } else if (name === "release") {
+        if (typeof window._hideTypoPeek === "function") window._hideTypoPeek();
+      } else if (name === "hold" && detail) {
+        if (detail.button === "back" && window.LockScreen) window.LockScreen.show();
+      }
+    }
+  });
+  window._typoNote = typoNote;
+
+  // Keep theme synced when CFG updates from controller/Bluetooth
+  let lastTheme = initTheme;
+  setInterval(() => {
+    const t = (window.CFG && window.CFG.notesTheme) || "auto";
+    if (t !== lastTheme) {
+      lastTheme = t;
+      try { typoNote.setTheme(t); } catch (_) {}
+    }
+  }, 800);
 </script>
 </body>
 </html>

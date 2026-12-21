@@ -1,0 +1,23 @@
+/* The status bar of a Home Screen web app on iOS 26 and 27.
+
+   With viewport-fit=cover (and a black-translucent status bar) a page that runs under the status
+   bar gets the system's scroll edge effect: a soft blur that iOS lays over the top 100 pt or so
+   of the web view whatever the page does, and it blurs everything the page draws there, its own
+   buttons too. Without cover the page starts at the foot of the status bar
+   (env(safe-area-inset-top) is 0, the viewport is 62 pt lower on an iPhone 17 Pro and still runs
+   to the bottom edge) and WebKit fills the status bar with one flat colour, taken from the fixed
+   element at the top of the page.
+
+   That element is #sbar: a strip with a solid background, masked so it never shows, so the
+   colour is always the one set here and changes at once (the colour of a full screen layer is
+   kept from the first one WebKit saw). --sbar is the colour at the top of the screen in view;
+   notes.js sets it when the note opens and puts it back when it closes.
+
+   Put <div id="sbar" aria-hidden="true"></div> first in the body. */
+#sbar {
+  position: fixed; left: 0; right: 0; top: 0; height: 16px; z-index: 2147483647;
+  pointer-events: none;
+  background: var(--sbar, #000);
+  -webkit-mask-image: linear-gradient(transparent, transparent);
+  mask-image: linear-gradient(transparent, transparent);
+}
