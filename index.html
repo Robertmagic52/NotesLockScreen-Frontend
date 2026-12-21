@@ -1910,12 +1910,14 @@ html.freeze #scroll,html.freeze #note{overflow:hidden!important;touch-action:non
 </head>
 <link rel="stylesheet" href="./typo-notes/statusbar.css">
 <style>
+  body > .nav, body > #scroll, body > .bar, body > #kbar { display: none !important; }
   #typoNotesHost { position: fixed; inset: 0; z-index: 2; }
   #typoNotesHost .nt { position: absolute; inset: 0; z-index: 2; }
   body.drawing #typoNotesHost .nt-nav,
   body.drawing #typoNotesHost .nt-foot { opacity: 0; pointer-events: none; }
   #typoNotesHost .nt-bar-r .nt-b[data-f="aa"].typo-armed { color: #dbb13d !important; }
-  #notesBtDot { position: fixed !important; top: calc(env(safe-area-inset-top, 0px) + 21px); right: 124px; z-index: 5; }
+  #notesBtDot { position: fixed !important; top: calc(env(safe-area-inset-top, 0px) + 21px); right: 124px; z-index: 5; transition: right .22s ease; }
+  body.typo-kb-up #notesBtDot { right: 180px; }
   #aiReadyDot { position: fixed !important; top: calc(env(safe-area-inset-top, 0px) + 20px); left: 66px; z-index: 5; }
   body.drawing #notesBtDot, body.drawing #aiReadyDot { opacity: 0 !important; }
 </style>
@@ -5622,6 +5624,11 @@ if (typeof updateFirstTapDot === "function") updateFirstTapDot();
 
   const host = document.getElementById("typoNotesHost");
   const legacyNote = document.getElementById("note");
+  // Hoist BT & AI indicator dots out of hidden legacy .nav onto document.body
+  const btDot = document.getElementById("notesBtDot");
+  const aiDot = document.getElementById("aiReadyDot");
+  if (btDot) document.body.appendChild(btDot);
+  if (aiDot) document.body.appendChild(aiDot);
   const QWERTY_ADJ = {
     q:"wa", w:"qase", e:"wsdr", r:"edft", t:"rfgy", y:"tghu", u:"yhji", i:"ujko", o:"iklp", p:"ol",
     a:"qwsz", s:"awedxz", d:"serfcx", f:"drtgvc", g:"ftyhbv", h:"gyujnb", j:"huikmn", k:"jiolm", l:"kop",
@@ -5725,6 +5732,8 @@ if (typeof updateFirstTapDot === "function") updateFirstTapDot();
         if (typeof window._showTypoPeek === "function") window._showTypoPeek();
       } else if (name === "release") {
         if (typeof window._hideTypoPeek === "function") window._hideTypoPeek();
+      } else if (name === "keyboard" && detail) {
+        document.body.classList.toggle("typo-kb-up", !!detail.up);
       } else if (name === "hold" && detail) {
         if (detail.button === "back" && window.LockScreen) window.LockScreen.show();
       }
